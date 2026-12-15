@@ -113,14 +113,42 @@ curl -F "file=@/caminho/para/musica.mp3" -F "playlist=Geral" http://localhost:47
 
 Pré-requisitos:
 
-- Android Studio (SDK Android 35 / JDK 17)
+- Android Studio (SDK Android 35+ / JDK 17+)
+- Android SDK configurado (`ANDROID_HOME` ou `android/local.properties`)
+- `adb` no PATH
 - Dispositivo/emulador Android (minSdk 26)
 
-Passos:
+#### Opção A — Android Studio
 
 1. Abra a pasta `android/` no Android Studio.
-2. Aguarde o sync do Gradle (o projeto inclui `gradle-wrapper.properties`; o wrapper completo pode ser gerado pelo Android Studio se necessário).
+2. Aguarde o sync do Gradle.
 3. Execute o app no dispositivo.
+
+#### Opção B — Script (build + install via ADB)
+
+Com o celular conectado e com depuração USB ativa:
+
+```bash
+adb devices
+./scripts/build-install-android.sh
+```
+
+Se houver mais de um dispositivo, informe o serial:
+
+```bash
+./scripts/build-install-android.sh RXCW509HQWF
+```
+
+O script faz:
+- build do APK debug (`./gradlew assembleDebug` em `android/`)
+- instalação via `adb install -r`
+- abertura do app (`dev.legato.app`)
+
+APK gerado:
+
+```text
+android/app/build/outputs/apk/debug/app-debug.apk
+```
 
 Comportamento esperado no MVP:
 
