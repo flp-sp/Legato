@@ -1,34 +1,26 @@
 package dev.legato.desktop.ui
 
-import androidx.compose.foundation.VerticalScrollbar
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -38,19 +30,19 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.legato.desktop.data.Track
 import dev.legato.desktop.data.displayTitle
-import dev.legato.desktop.player.RepeatMode
 import java.awt.FileDialog
 import java.awt.Frame
 import java.io.File
-import kotlin.math.max
+
+private sealed class Screen {
+    data object Home : Screen()
+    data class Playlist(val name: String) : Screen()
+    data object Player : Screen()
+}
 
 @Composable
 fun LegatoDesktopApp() {
@@ -61,346 +53,329 @@ fun LegatoDesktopApp() {
     LaunchedEffect(Unit) { app.start() }
     DisposableEffect(Unit) { onDispose { app.release() } }
 
-    var selectedPlaylist by remember { mutableStateOf("Geral") }
+    var screen by remember { mutableStateOf<Screen>(Screen.Home) }
     var showUploadDialog by remember { mutableStateOf(false) }
-    var moveTarget by remember { mutableStateOf<Track?>(null) }
+    var configTarget by remember { mutableStateOf<Track?>(null) }
     var deleteTarget by remember { mutableStateOf<Track?>(null) }
+    var moveTarget by remember { mutableStateOf<Track?>(null) }
 
-    // mantém seleção válida
-    LaunchedEffect(ui.playlists) {
-        if (ui.playlists.none { it.name == selectedPlaylist }) {
-            selectedPlaylist = ui.playlists.firstOrNull()?.name ?: "Geral"
+    // Se a playlist selecionada sumir, volta pra Home
+    LaunchedEffect(ui.playlists, screen) {
+        val s = screen
+        if (s is Screen.Playlist && ui.playlists.none { it.name == s.name }) {
+            screen = Screen.Home
         }
     }
 
-    MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFF7DD3FC), secondary = Color(0xFFA7F3D0))) {
+    LegatoTheme {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                Header(ui = ui, onRefresh = app::refresh, onSync = app::syncNow)
-
-                if (ui.uploadMessage != null) {
-                    InfoBanner(text = ui.uploadMessage ?: "", onDismiss = app::clearUploadMessage)
+            Scaffold(
+                containerColor = MaterialTheme.colorScheme.background,
+                bottomBar = {
+                    val showMini = ui.player.currentTrackId != null && screen !is Screen.Player
+                    if (showMini) {
+                        MiniPlayerBar(
+                            title = ui.player.title.ifBlank { "Tocando agora" },
+                            artist = ui.player.artist.ifBlank { "Legato" },
+                            isPlaying = ui.player.isPlaying,
+                            onOpenPlayer = { screen = Screen.Player },
+                            onTogglePlayPause = { app.player.togglePlayPause() },
+                            onNext = { app.player.next() }
+                        )
+                    }
                 }
-                if (ui.trackChangeMessage != null) {
-                    InfoBanner(text = ui.trackChangeMessage ?: "", onDismiss = app::clearTrackChangeMessage)
-                }
-                if (ui.player.error != null) {
-                    InfoBanner(text = ui.player.error ?: "", onDismiss = app::clearPlayerError)
-                }
+            ) { padding ->
+                Box(modifier = Modifier.fillMaxSize().padding(padding)) {
+                    when (val s = screen) {
+                        is Screen.Home -> HomeScreen(
+                            state = ui,
+                            onRefresh = app::refresh,
+                            onSyncNow = app::syncNow,
+                            onUploadClick = { showUploadDialog = true },
+                            onPlaylistClick = { name -> screen = Screen.Playlist(name) }
+                        )
 
-                HorizontalDivider()
+                        is Screen.Playlist -> PlaylistScreen(
+                            name = s.name,
+                            tracks = app.tracksForPlaylist(s.name),
+                            currentTrackId = ui.player.currentTrackId,
+                            isPlaying = ui.player.isPlaying,
+                            canManage = ui.canManageServerActions,
+                            onBack = { screen = Screen.Home },
+                            onPlay = { app.playPlaylist(s.name, shuffle = false) },
+                            onShuffle = { app.playPlaylist(s.name, shuffle = true) },
+                            onTrackClick = { index -> app.playTrackInPlaylist(s.name, index) },
+                            onConfigureTrack = { configTarget = it }
+                        )
 
-                Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                    PlaylistPane(
-                        playlists = ui.playlists.map { it.name to it.trackCount },
-                        selected = selectedPlaylist,
-                        onSelect = { selectedPlaylist = it },
-                        modifier = Modifier.width(260.dp).fillMaxHeight()
-                    )
-                    HorizontalDivider(modifier = Modifier.fillMaxHeight().width(1.dp))
-                    TrackPane(
-                        playlistName = selectedPlaylist,
-                        tracks = app.tracksForPlaylist(selectedPlaylist),
-                        canManage = ui.canManageServerActions,
-                        canUpload = ui.canUpload,
-                        onPlay = { idx -> app.playTrackInPlaylist(selectedPlaylist, idx) },
-                        onPlayAll = { app.playPlaylist(selectedPlaylist, shuffle = false) },
-                        onShuffle = { app.playPlaylist(selectedPlaylist, shuffle = true) },
-                        onUpload = { showUploadDialog = true },
-                        onDelete = { deleteTarget = it },
-                        onMove = { moveTarget = it },
-                        modifier = Modifier.weight(1f).fillMaxHeight()
-                    )
+                        is Screen.Player -> PlayerScreen(
+                            state = ui,
+                            onBack = { screen = Screen.Home },
+                            onPlayPause = { app.player.togglePlayPause() },
+                            onPrevious = { app.player.previous() },
+                            onNext = { app.player.next() },
+                            onSeek = { app.player.seekTo(it) },
+                            onToggleShuffle = { app.player.toggleShuffle() },
+                            onCycleRepeat = { app.player.cycleRepeatMode() }
+                        )
+                    }
                 }
-
-                HorizontalDivider()
-                PlayerBar(
-                    ui = ui,
-                    onPrev = app.player::previous,
-                    onToggle = app.player::togglePlayPause,
-                    onNext = app.player::next,
-                    onSeek = app.player::seekTo,
-                    onCycleRepeat = app.player::cycleRepeatMode,
-                    onToggleShuffle = app.player::toggleShuffle
-                )
             }
         }
     }
 
     if (ui.promptSync) {
-        AlertDialog(
-            onDismissRequest = {},
-            title = { Text("Servidor encontrado") },
-            text = { Text("Cliente desatualizado. Deseja sincronizar agora? (${ui.pendingCount} item(ns))") },
-            confirmButton = { Button(onClick = app::confirmSync) { Text("Sincronizar") } },
-            dismissButton = { TextButton(onClick = app::declineSyncForThisLaunch) { Text("Agora não") } }
+        SyncPromptDialog(
+            server = ui.serverBaseUrl,
+            pendingCount = ui.pendingCount,
+            onConfirm = app::confirmSync,
+            onDismiss = app::declineSyncForThisLaunch
         )
+    }
+
+    if (ui.uploadMessage != null) {
+        MessageDialog(title = "Upload", message = ui.uploadMessage ?: "", onDismiss = app::clearUploadMessage)
+    }
+    if (ui.trackChangeMessage != null) {
+        MessageDialog(title = "Gerenciar música", message = ui.trackChangeMessage ?: "", onDismiss = app::clearTrackChangeMessage)
+    }
+    if (ui.player.error != null) {
+        MessageDialog(title = "Reprodução", message = ui.player.error ?: "", onDismiss = app::clearPlayerError)
     }
 
     if (showUploadDialog) {
         UploadDialog(
-            defaultPlaylist = selectedPlaylist,
             playlists = ui.playlists.map { it.name },
-            onDismiss = { showUploadDialog = false },
+            uploading = ui.uploading,
+            onDismiss = { if (!ui.uploading) showUploadDialog = false },
             onPickAndUpload = { playlist ->
-                showUploadDialog = false
                 val files = pickAudioFiles() ?: return@UploadDialog
-                if (files.isNotEmpty()) app.uploadFiles(files, playlist)
+                if (files.isNotEmpty()) {
+                    showUploadDialog = false
+                    app.uploadFiles(files, playlist)
+                }
             }
         )
     }
 
-    if (moveTarget != null) {
-        val track = moveTarget!!
-        MoveDialog(
+    if (configTarget != null) {
+        val track = configTarget!!
+        TrackConfigDialog(
             track = track,
-            onDismiss = { moveTarget = null },
-            onConfirm = { newPlaylist ->
-                moveTarget = null
-                app.moveTrack(track.id, newPlaylist)
-            }
+            onDismiss = { configTarget = null },
+            onDelete = { configTarget = null; deleteTarget = track },
+            onMove = { configTarget = null; moveTarget = track }
         )
     }
 
     if (deleteTarget != null) {
         val track = deleteTarget!!
-        AlertDialog(
-            onDismissRequest = { deleteTarget = null },
-            title = { Text("Apagar música") },
-            text = { Text("Apagar \"${track.displayTitle()}\" do servidor e sincronizar?") },
-            confirmButton = { Button(onClick = { deleteTarget = null; app.deleteTrack(track.id) }) { Text("Apagar") } },
-            dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("Cancelar") } }
+        DeleteConfirmDialog(
+            track = track,
+            busy = ui.trackChanging || ui.syncing,
+            onDismiss = { if (!ui.trackChanging) deleteTarget = null },
+            onConfirm = { app.deleteTrack(track.id); deleteTarget = null }
+        )
+    }
+
+    if (moveTarget != null) {
+        val track = moveTarget!!
+        ChangePlaylistDialog(
+            track = track,
+            playlists = ui.playlists.map { it.name },
+            busy = ui.trackChanging || ui.syncing,
+            onDismiss = { if (!ui.trackChanging) moveTarget = null },
+            onConfirm = { playlist -> app.moveTrack(track.id, playlist); moveTarget = null }
         )
     }
 }
 
 @Composable
-private fun Header(ui: UiState, onRefresh: () -> Unit, onSync: () -> Unit) {
-    Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Legato", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                val conn = when {
-                    ui.checking -> "Verificando servidor..."
-                    ui.serverConnected -> "Servidor: ${ui.serverBaseUrl}"
-                    else -> "Servidor não encontrado (offline)"
-                }
-                Text(conn, style = MaterialTheme.typography.bodySmall)
-            }
-            OutlinedButton(onClick = onRefresh, enabled = !ui.checking && !ui.syncing) { Text("Atualizar") }
-            Spacer(Modifier.width(8.dp))
-            Button(onClick = onSync, enabled = ui.serverConnected && !ui.syncing && !ui.checking) { Text("Sincronizar") }
-        }
-        Spacer(Modifier.height(8.dp))
-        Text(ui.statusMessage, style = MaterialTheme.typography.bodyMedium)
-        if (ui.progress != null) {
-            val p = ui.progress
-            val detail = buildString {
-                append(p.phase)
-                if (p.total > 0) append(" (${p.current}/${p.total})")
-                p.trackTitle?.let { append(" - $it") }
-            }
-            Text(detail, style = MaterialTheme.typography.bodySmall)
-        }
-        if (ui.pendingCount > 0 && !ui.syncing) {
-            Text("Pendências: ${ui.pendingCount}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
-        }
-    }
-}
-
-@Composable
-private fun InfoBanner(text: String, onDismiss: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(text, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-        TextButton(onClick = onDismiss) { Text("OK") }
-    }
-}
-
-@Composable
-private fun PlaylistPane(
-    playlists: List<Pair<String, Int>>,
-    selected: String,
-    onSelect: (String) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Column(modifier = modifier.padding(12.dp)) {
-        Text("Playlists", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(8.dp))
-        val listState = rememberLazyListState()
-        Box(Modifier.fillMaxSize()) {
-            LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
-                itemsIndexed(playlists) { _, (name, count) ->
-                    val isSel = name == selected
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(if (isSel) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else Color.Transparent)
-                            .clickable { onSelect(name) }
-                            .padding(horizontal = 10.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(name, modifier = Modifier.weight(1f), fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal)
-                        Text("$count", style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            }
-            VerticalScrollbar(rememberScrollbarAdapter(listState), modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight())
-        }
-    }
-}
-
-@Composable
-private fun TrackPane(
-    playlistName: String,
-    tracks: List<Track>,
-    canManage: Boolean,
-    canUpload: Boolean,
-    onPlay: (Int) -> Unit,
-    onPlayAll: () -> Unit,
-    onShuffle: () -> Unit,
-    onUpload: () -> Unit,
-    onDelete: (Track) -> Unit,
-    onMove: (Track) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Column(modifier = modifier.padding(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(playlistName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                Text("${tracks.size} música(s) baixada(s)", style = MaterialTheme.typography.bodySmall)
-            }
-            OutlinedButton(onClick = onPlayAll, enabled = tracks.isNotEmpty()) { Text("Tocar") }
-            Spacer(Modifier.width(8.dp))
-            OutlinedButton(onClick = onShuffle, enabled = tracks.isNotEmpty()) { Text("Aleatório") }
-            Spacer(Modifier.width(8.dp))
-            Button(onClick = onUpload, enabled = canUpload) { Text("Adicionar") }
-        }
-        Spacer(Modifier.height(8.dp))
-        if (!canManage && !canUpload) {
-            Text(
-                "Gerenciamento e upload liberam quando o servidor é descoberto e a sincronização é confirmada nesta abertura.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.secondary
-            )
-            Spacer(Modifier.height(6.dp))
-        }
-        val listState = rememberLazyListState()
-        Box(Modifier.fillMaxSize()) {
-            LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
-                itemsIndexed(tracks, key = { _, t -> t.id }) { index, track ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth().clickable { onPlay(index) }.padding(horizontal = 8.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(track.displayTitle(), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            val sub = listOf(track.artist, track.album).filter { it.isNotBlank() }.joinToString(" • ")
-                            if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        TextButton(onClick = { onMove(track) }, enabled = canManage) { Text("Mover") }
-                        TextButton(onClick = { onDelete(track) }, enabled = canManage) { Text("Apagar") }
-                    }
-                    HorizontalDivider()
-                }
-            }
-            VerticalScrollbar(rememberScrollbarAdapter(listState), modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight())
-        }
-    }
-}
-
-@Composable
-private fun PlayerBar(
-    ui: UiState,
-    onPrev: () -> Unit,
-    onToggle: () -> Unit,
-    onNext: () -> Unit,
-    onSeek: (Long) -> Unit,
-    onCycleRepeat: () -> Unit,
-    onToggleShuffle: () -> Unit
-) {
-    val p = ui.player
-    Column(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(p.title.ifBlank { "Nada tocando" }, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(p.artist.ifBlank { " " }, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            OutlinedButton(onClick = onToggleShuffle) { Text(if (p.shuffleEnabled) "Aleatório: ON" else "Aleatório: OFF") }
-            Spacer(Modifier.width(8.dp))
-            OutlinedButton(onClick = onCycleRepeat) {
-                val label = when (p.repeatMode) {
-                    RepeatMode.OFF -> "Loop: OFF"
-                    RepeatMode.ALL -> "Loop: fila"
-                    RepeatMode.ONE -> "Loop: 1"
-                }
-                Text(label)
-            }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Text(formatMs(p.positionMs), style = MaterialTheme.typography.bodySmall)
-            Slider(
-                value = if (p.durationMs > 0) p.positionMs.toFloat() / p.durationMs.toFloat() else 0f,
-                onValueChange = { frac -> if (p.durationMs > 0) onSeek((frac * p.durationMs).toLong()) },
-                modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
-                enabled = p.durationMs > 0
-            )
-            Text(formatMs(p.durationMs), style = MaterialTheme.typography.bodySmall)
-        }
-        Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            OutlinedButton(onClick = onPrev) { Text("Anterior") }
-            Spacer(Modifier.width(8.dp))
-            Button(onClick = onToggle) { Text(if (p.isPlaying) "Pausar" else "Tocar") }
-            Spacer(Modifier.width(8.dp))
-            OutlinedButton(onClick = onNext) { Text("Próxima") }
-        }
-    }
-}
-
-@Composable
-private fun UploadDialog(
-    defaultPlaylist: String,
-    playlists: List<String>,
-    onDismiss: () -> Unit,
-    onPickAndUpload: (String) -> Unit
-) {
-    var playlist by remember { mutableStateOf(defaultPlaylist.ifBlank { "Geral" }) }
+private fun SyncPromptDialog(server: String?, pendingCount: Int, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Adicionar músicas") },
-        text = {
-            Column {
-                Text("Escolha a playlist de destino (padrão: Geral) e selecione os arquivos.")
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(value = playlist, onValueChange = { playlist = it }, label = { Text("Playlist") }, singleLine = true)
-                if (playlists.isNotEmpty()) {
-                    Spacer(Modifier.height(6.dp))
-                    Text("Existentes: ${playlists.joinToString(", ")}", style = MaterialTheme.typography.bodySmall)
-                }
-            }
-        },
-        confirmButton = { Button(onClick = { onPickAndUpload(playlist.ifBlank { "Geral" }) }) { Text("Selecionar arquivos") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } }
+        title = { Text("Sincronizar com o servidor?") },
+        text = { Text("Servidor encontrado (${server ?: ""}). Deseja sincronizar agora?${if (pendingCount > 0) " ($pendingCount item(ns))" else ""}\n\nEsta pergunta aparece uma vez por inicialização.") },
+        confirmButton = { Button(onClick = onConfirm) { Text("Sincronizar") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Agora não") } }
     )
 }
 
 @Composable
-private fun MoveDialog(track: Track, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
-    var playlist by remember { mutableStateOf(track.playlistName.ifBlank { "Geral" }) }
+private fun MessageDialog(title: String, message: String, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Mover música") },
+        title = { Text(title) },
+        text = { Text(message) },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("OK") } }
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun UploadDialog(
+    playlists: List<String>,
+    uploading: Boolean,
+    onDismiss: () -> Unit,
+    onPickAndUpload: (String) -> Unit
+) {
+    val options = (listOf("Geral") + playlists).filter { it.isNotBlank() }.distinct()
+    var expanded by remember { mutableStateOf(false) }
+    var selected by remember { mutableStateOf("Geral") }
+    var creatingNew by remember { mutableStateOf(false) }
+    var newPlaylistName by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Enviar música") },
         text = {
             Column {
-                Text("Nova playlist para \"${track.displayTitle()}\"")
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(value = playlist, onValueChange = { playlist = it }, label = { Text("Playlist") }, singleLine = true)
+                Text("Escolha a playlist de destino. Depois selecione uma ou mais músicas.")
+                Spacer(modifier = Modifier.height(12.dp))
+                ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = !expanded }) {
+                    OutlinedTextField(
+                        value = selected,
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Playlist") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+                        modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable, enabled = true).fillMaxWidth()
+                    )
+                    ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                        options.forEach { name ->
+                            DropdownMenuItem(
+                                text = { Text(name) },
+                                onClick = { selected = name; creatingNew = false; expanded = false }
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = { Text("Criar nova playlist…") },
+                            onClick = { creatingNew = true; selected = "Criar nova playlist…"; expanded = false }
+                        )
+                    }
+                }
+                if (creatingNew) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = newPlaylistName,
+                        onValueChange = { newPlaylistName = it },
+                        label = { Text("Nome da nova playlist") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                if (uploading) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
             }
         },
-        confirmButton = { Button(onClick = { onConfirm(playlist) }) { Text("Salvar") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } }
+        confirmButton = {
+            Button(
+                onClick = {
+                    val target = if (creatingNew) newPlaylistName.trim().ifBlank { "Geral" } else selected
+                    onPickAndUpload(target)
+                },
+                enabled = !uploading
+            ) { Text(if (uploading) "Enviando..." else "Selecionar arquivos") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !uploading) { Text("Cancelar") } }
+    )
+}
+
+@Composable
+private fun TrackConfigDialog(track: Track, onDismiss: () -> Unit, onDelete: () -> Unit, onMove: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(track.displayTitle(), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
+        text = { Text("Escolha o que deseja fazer com esta música.") },
+        confirmButton = { TextButton(onClick = onMove) { Text("Mudar playlist") } },
+        dismissButton = {
+            androidx.compose.foundation.layout.Row {
+                TextButton(onClick = onDelete) { Text("Deletar") }
+                TextButton(onClick = onDismiss) { Text("Cancelar") }
+            }
+        }
+    )
+}
+
+@Composable
+private fun DeleteConfirmDialog(track: Track, busy: Boolean, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("Apagar música?") },
+        text = {
+            Column {
+                Text("\"${track.displayTitle()}\" será removida do servidor e do dispositivo após a sincronização.")
+                if (busy) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+            }
+        },
+        confirmButton = { Button(onClick = onConfirm, enabled = !busy) { Text(if (busy) "Apagando..." else "Apagar") } },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("Cancelar") } }
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ChangePlaylistDialog(
+    track: Track,
+    playlists: List<String>,
+    busy: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit
+) {
+    val options = (listOf("Geral") + playlists).filter { it.isNotBlank() }.distinct()
+    var expanded by remember { mutableStateOf(false) }
+    var selected by remember { mutableStateOf(track.playlistName.ifBlank { "Geral" }) }
+    var creatingNew by remember { mutableStateOf(false) }
+    var newPlaylistName by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("Mudar playlist") },
+        text = {
+            Column {
+                Text("Música: ${track.displayTitle()}")
+                Spacer(modifier = Modifier.height(12.dp))
+                ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { if (!busy) expanded = !expanded }) {
+                    OutlinedTextField(
+                        value = selected,
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Playlist") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+                        modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable, enabled = !busy).fillMaxWidth()
+                    )
+                    ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                        options.forEach { name ->
+                            DropdownMenuItem(text = { Text(name) }, onClick = { selected = name; creatingNew = false; expanded = false })
+                        }
+                        DropdownMenuItem(text = { Text("Criar nova playlist…") }, onClick = { creatingNew = true; selected = "Criar nova playlist…"; expanded = false })
+                    }
+                }
+                if (creatingNew) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedTextField(value = newPlaylistName, onValueChange = { newPlaylistName = it }, label = { Text("Nome da nova playlist") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                }
+                if (busy) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val target = if (creatingNew) newPlaylistName.trim().ifBlank { "Geral" } else selected
+                    onConfirm(target)
+                },
+                enabled = !busy
+            ) { Text(if (busy) "Salvando..." else "Salvar") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("Cancelar") } }
     )
 }
 
@@ -416,11 +391,4 @@ private fun pickAudioFiles(): List<File>? {
         val files = dialog.files?.toList().orEmpty()
         if (files.isEmpty()) null else files
     }.getOrNull()
-}
-
-private fun formatMs(ms: Long): String {
-    val total = max(0L, ms) / 1000
-    val m = total / 60
-    val s = total % 60
-    return "%d:%02d".format(m, s)
 }
