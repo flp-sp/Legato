@@ -66,17 +66,67 @@ Detalhes nas specs em [`sdd/SPECS/`](./sdd/SPECS/).
 
 ## Como executar
 
-> Em definição. Esta seção será atualizada conforme a implementação.
+### Servidor (Go)
 
-### Servidor (planejado)
+Pré-requisitos:
 
-- Requisitos: Go (versão a definir), SQLite.
-- Execução local em rede privada/homelab.
+- Go 1.22+ instalado
+- Rede local/Tailscale (não expor publicamente)
 
-### Android (planejado)
+Primeira execução:
 
-- Requisitos: Android Studio / SDK compatível.
-- App configurado para localizar o servidor pelos hosts do homelab.
+```bash
+cd server
+go mod tidy
+go run ./cmd/legato-server
+```
+
+Ou com Makefile:
+
+```bash
+cd server
+go mod tidy
+make run
+```
+
+Configuração padrão (código/ambiente):
+
+- Porta: `4747` (constante em `server/internal/config/config.go`, override com `LEGATO_PORT`)
+- Bind: `0.0.0.0` (`LEGATO_HOST`)
+- DB: `./data/legato.db` (`LEGATO_DB_PATH`)
+- Arquivos: `./data/music/` (`LEGATO_DATA_DIR`)
+
+Verificação rápida:
+
+```bash
+curl http://localhost:4747/health
+curl http://localhost:4747/manifest
+```
+
+Upload de teste:
+
+```bash
+curl -F "file=@/caminho/para/musica.mp3" -F "playlist=Geral" http://localhost:4747/upload
+```
+
+### Android (Kotlin + Compose)
+
+Pré-requisitos:
+
+- Android Studio (SDK Android 35 / JDK 17)
+- Dispositivo/emulador Android (minSdk 26)
+
+Passos:
+
+1. Abra a pasta `android/` no Android Studio.
+2. Aguarde o sync do Gradle (o projeto inclui `gradle-wrapper.properties`; o wrapper completo pode ser gerado pelo Android Studio se necessário).
+3. Execute o app no dispositivo.
+
+Comportamento esperado no MVP:
+
+- O app tenta conectar em `http://flp-homelab.local:4747` e `http://flp-homelab:4747`.
+- Se encontrar o servidor e houver diferença, pergunta se deseja sincronizar (1x por inicialização).
+- Apenas músicas baixadas localmente aparecem para reprodução.
 
 ## Segurança
 
