@@ -7,7 +7,7 @@ set -euo pipefail
 #   ./scripts/build-install-android.sh <DEVICE_SERIAL>
 #
 # Requisitos:
-# - JDK 17+ (JAVA_HOME configurado ou java no PATH)
+# - JDK 17 ou 21 (JAVA_HOME configurado ou java no PATH); JDK 25 não é suportado pelo Kotlin/AGP deste projeto
 # - Android SDK (ANDROID_HOME ou local.properties em android/)
 # - adb no PATH
 # - dispositivo com depuração USB ativa (adb devices)
@@ -21,12 +21,12 @@ pick_java_home() {
   if [[ -n "${JAVA_HOME:-}" && -x "${JAVA_HOME}/bin/java" ]]; then
     local ver
     ver="$("${JAVA_HOME}/bin/java" -version 2>&1 | head -n 1 || true)"
-    if [[ "$ver" != *"\"25"* ]]; then
+    if [[ "$ver" == *"\"17"* || "$ver" == *"\"21"* ]]; then
       echo "$JAVA_HOME"; return 0
     fi
   fi
   local cand
-  for cand in /tmp/jdk17 "$HOME/.jdks"/*17* /usr/lib/jvm/*17* /usr/lib/jvm/java-17-openjdk; do
+  for cand in /tmp/jdk17 /tmp/jdk21 "$HOME/.jdks"/*17* "$HOME/.jdks"/*21* /usr/lib/jvm/*17* /usr/lib/jvm/*21* /usr/lib/jvm/java-17-openjdk /usr/lib/jvm/java-21-openjdk; do
     if [[ -x "$cand/bin/java" ]]; then
       echo "$cand"; return 0
     fi
