@@ -76,12 +76,14 @@ fun LegatoDesktopApp() {
                     val showMini = ui.player.currentTrackId != null && screen !is Screen.Player
                     if (showMini) {
                         MiniPlayerBar(
-                            title = ui.player.title.ifBlank { "Tocando agora" },
-                            artist = ui.player.artist.ifBlank { "Legato" },
-                            isPlaying = ui.player.isPlaying,
+                            state = ui,
                             onOpenPlayer = { screen = Screen.Player },
                             onTogglePlayPause = { app.player.togglePlayPause() },
-                            onNext = { app.player.next() }
+                            onPrevious = { app.player.previous() },
+                            onNext = { app.player.next() },
+                            onToggleShuffle = { app.player.toggleShuffle() },
+                            onCycleRepeat = { app.player.cycleRepeatMode() },
+                            onVolumeChange = { app.setVolume(it) }
                         )
                     }
                 }

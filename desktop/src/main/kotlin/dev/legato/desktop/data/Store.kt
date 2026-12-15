@@ -154,4 +154,21 @@ class Store(dbFile: File = AppPaths.dbFile()) {
             ps.executeUpdate()
         }
     }
+
+    fun getState(key: String): String? = withConn { conn ->
+        conn.prepareStatement("SELECT value FROM sync_state WHERE key = ?").use { ps ->
+            ps.setString(1, key)
+            ps.executeQuery().use { rs -> if (rs.next()) rs.getString("value") else null }
+        }
+    }
+
+    fun setState(key: String, value: String) = withConn { conn ->
+        conn.prepareStatement(
+            "INSERT INTO sync_state(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+        ).use { ps ->
+            ps.setString(1, key)
+            ps.setString(2, value)
+            ps.executeUpdate()
+        }
+    }
 }

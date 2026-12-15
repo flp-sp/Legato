@@ -56,14 +56,17 @@ import kotlin.math.max
 
 @Composable
 fun MiniPlayerBar(
-    title: String,
-    artist: String,
-    isPlaying: Boolean,
+    state: UiState,
     onOpenPlayer: () -> Unit,
     onTogglePlayPause: () -> Unit,
+    onPrevious: () -> Unit,
     onNext: () -> Unit,
+    onToggleShuffle: () -> Unit,
+    onCycleRepeat: () -> Unit,
+    onVolumeChange: (Float) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val p = state.player
     Surface(
         modifier = modifier.fillMaxWidth().clickable(onClick = onOpenPlayer),
         color = MaterialTheme.colorScheme.surfaceVariant,
@@ -71,7 +74,7 @@ fun MiniPlayerBar(
         shadowElevation = 6.dp
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Image(
@@ -81,15 +84,52 @@ fun MiniPlayerBar(
                 contentScale = ContentScale.Crop
             )
             Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                Text(artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(modifier = Modifier.width(220.dp)) {
+                Text(p.title.ifBlank { "Tocando agora" }, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                Text(p.artist.ifBlank { "Legato" }, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            IconButton(onClick = onTogglePlayPause) {
-                Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = if (isPlaying) "Pausar" else "Tocar")
+
+            Spacer(Modifier.width(8.dp))
+
+            // Controles centrais
+            Row(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onToggleShuffle) {
+                    Icon(
+                        Icons.Default.Shuffle,
+                        contentDescription = "Aleatório",
+                        tint = if (p.shuffleEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(onClick = onPrevious) {
+                    Icon(Icons.Default.SkipPrevious, contentDescription = "Anterior")
+                }
+                FilledIconButton(onClick = onTogglePlayPause, modifier = Modifier.size(42.dp), shape = CircleShape) {
+                    Icon(if (p.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = if (p.isPlaying) "Pausar" else "Tocar")
+                }
+                IconButton(onClick = onNext) {
+                    Icon(Icons.Default.SkipNext, contentDescription = "Próxima")
+                }
+                IconButton(onClick = onCycleRepeat) {
+                    val icon = if (p.repeatMode == RepeatMode.ONE) Icons.Default.RepeatOne else Icons.Default.Repeat
+                    val tint = if (p.repeatMode == RepeatMode.OFF) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary
+                    Icon(icon, contentDescription = "Repetir", tint = tint)
+                }
             }
-            IconButton(onClick = onNext) {
-                Icon(Icons.Default.SkipNext, contentDescription = "Próxima")
+
+            // Volume
+            Row(modifier = Modifier.width(220.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.AutoMirrored.Filled.VolumeDown, contentDescription = "Volume", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                Slider(
+                    value = p.volume,
+                    onValueChange = onVolumeChange,
+                    valueRange = 0f..1f,
+                    modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
+                    colors = SliderDefaults.colors(
+                        thumbColor = MaterialTheme.colorScheme.primary,
+                        activeTrackColor = MaterialTheme.colorScheme.primary
+                    )
+                )
+                Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = "Volume máximo", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
             }
         }
     }

@@ -1,6 +1,7 @@
 package dev.legato.desktop.ui
 
 import dev.legato.desktop.data.PlaylistSummary
+import dev.legato.desktop.data.Store
 import dev.legato.desktop.data.SyncCheckResult
 import dev.legato.desktop.data.SyncProgress
 import dev.legato.desktop.data.SyncRepository
@@ -48,7 +49,8 @@ data class UiState(
 
 class AppState(
     private val scope: CoroutineScope,
-    private val repo: SyncRepository = SyncRepository(),
+    private val store: Store = Store(),
+    private val repo: SyncRepository = SyncRepository(store = store),
     val player: DesktopPlayer = DesktopPlayer()
 ) {
     private val _ui = MutableStateFlow(UiState())
@@ -59,6 +61,8 @@ class AppState(
 
     fun start() {
         playerJob?.cancel()
+        val savedVolume = runCatching { store.getState("player_volume")?.toFloat() }.getOrNull()
+        if (savedVolume != null) player.setVolume(savedVolume.coerceIn(0f, 1f))
         playerJob = scope.launch {
             player.state.collect { p -> _ui.value = _ui.value.copy(player = p) }
         }
@@ -245,7 +249,10 @@ class AppState(
 
     fun clearTrackChangeMessage() { _ui.value = _ui.value.copy(trackChangeMessage = null) }
     fun clearPlayerError() { player.clearError() }
-    fun setVolume(value: Float) { player.setVolume(value) }
+    fun setVolume(value: Float) {
+        player.setVolume(value)
+        runCatching { store.setState("player_volume", value.coerceIn(0f, 1f).toString()) }
+    }
 
     fun release() { player.release() }
 
