@@ -249,7 +249,9 @@ func (a *API) DownloadHandler(w http.ResponseWriter, r *http.Request) {
 
 	f, err := os.Open(path)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "arquivo local não encontrado")
+		// arquivo removido manualmente: limpa registro órfão para não quebrar syncs futuros
+		_, _ = a.Store.DB.Exec(`DELETE FROM tracks WHERE id = ?`, id)
+		writeError(w, http.StatusNotFound, "arquivo local não encontrado (registro órfão removido)")
 		return
 	}
 	defer f.Close()

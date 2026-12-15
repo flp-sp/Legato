@@ -11,6 +11,7 @@ import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
 import dev.legato.app.data.local.TrackEntity
+import dev.legato.app.data.local.displayTitle
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -137,7 +138,7 @@ private fun TrackEntity.toMediaItemOrNull(): MediaItem? {
     val file = File(path)
     if (!file.exists()) return null
     val metadata = MediaMetadata.Builder()
-        .setTitle(title)
+        .setTitle(displayTitle())
         .setArtist(artist)
         .setAlbumTitle(album)
         .build()

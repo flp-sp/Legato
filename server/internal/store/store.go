@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -222,4 +223,45 @@ func (s *Store) GetTrackStoragePath(id string) (string, error) {
 		return "", ErrNotFound
 	}
 	return path, err
+}
+
+// CleanupMissingTrackFiles remove registros cujo arquivo de storage não existe mais.
+// Útil quando arquivos foram removidos manualmente da pasta de dados.
+func (s *Store) CleanupMissingTrackFiles() (int, error) {
+	rows, err := s.DB.Query(`SELECT id, storage_path FROM tracks`)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+
+	type missing struct {
+		id   string
+		path string
+	}
+	var miss []missing
+	for rows.Next() {
+		var id, path string
+		if err := rows.Scan(&id, &path); err != nil {
+			return 0, err
+		}
+		if strings.TrimSpace(path) == "" {
+			miss = append(miss, missing{id: id, path: path})
+			continue
+		}
+		if _, err := os.Stat(path); err != nil {
+			if os.IsNotExist(err) {
+				miss = append(miss, missing{id: id, path: path})
+			}
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+
+	for _, m := range miss {
+		if _, err := s.DB.Exec(`DELETE FROM tracks WHERE id = ?`, m.id); err != nil {
+			return len(miss), err
+		}
+	}
+	return len(miss), nil
 }

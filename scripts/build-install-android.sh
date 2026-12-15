@@ -17,9 +17,36 @@ ANDROID_DIR="$ROOT_DIR/android"
 APK_PATH="$ANDROID_DIR/app/build/outputs/apk/debug/app-debug.apk"
 DEVICE_SERIAL="${1:-}"
 
+pick_java_home() {
+  if [[ -n "${JAVA_HOME:-}" && -x "${JAVA_HOME}/bin/java" ]]; then
+    local ver
+    ver="$("${JAVA_HOME}/bin/java" -version 2>&1 | head -n 1 || true)"
+    if [[ "$ver" != *"\"25"* ]]; then
+      echo "$JAVA_HOME"; return 0
+    fi
+  fi
+  local cand
+  for cand in /tmp/jdk17 "$HOME/.jdks"/*17* /usr/lib/jvm/*17* /usr/lib/jvm/java-17-openjdk; do
+    if [[ -x "$cand/bin/java" ]]; then
+      echo "$cand"; return 0
+    fi
+  done
+  return 1
+}
+
 if ! command -v adb >/dev/null 2>&1; then
   echo "Erro: adb não encontrado no PATH." >&2
   exit 1
+fi
+
+if [[ -z "${ANDROID_HOME:-}" && -d "$HOME/Android" ]]; then
+  export ANDROID_HOME="$HOME/Android"
+fi
+
+if JAVA_HOME_PICKED="$(pick_java_home)"; then
+  export JAVA_HOME="$JAVA_HOME_PICKED"
+  export PATH="$JAVA_HOME/bin:$PATH"
+  echo "==> Usando JAVA_HOME=$JAVA_HOME"
 fi
 
 echo "==> Verificando dispositivos ADB..."

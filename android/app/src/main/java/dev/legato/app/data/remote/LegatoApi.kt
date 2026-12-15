@@ -55,14 +55,16 @@ class LegatoApi(
         baseUrl: String,
         file: File,
         playlist: String,
-        mimeType: String = "audio/mpeg"
+        mimeType: String = "audio/mpeg",
+        displayName: String = file.name
     ): String = withContext(Dispatchers.IO) {
+        val safeName = displayName.substringAfterLast('/').substringAfterLast('\\').ifBlank { file.name }
         val body = MultipartBody.Builder()
             .setType(MultipartBody.FORM)
             .addFormDataPart("playlist", playlist)
             .addFormDataPart(
                 "file",
-                file.name,
+                safeName,
                 file.asRequestBody(mimeType.toMediaTypeOrNull())
             )
             .build()
@@ -147,6 +149,7 @@ class LegatoApi(
                         contentHash = t.optString("content_hash"),
                         hasCover = t.optBoolean("has_cover"),
                         updatedAt = t.optString("updated_at"),
+                        originalFilename = t.optString("original_filename"),
                         localPath = null,
                         downloaded = false
                     )

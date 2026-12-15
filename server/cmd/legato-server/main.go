@@ -29,6 +29,11 @@ func main() {
 	if err := st.EnsureDefaultPlaylist(); err != nil {
 		log.Fatalf("erro ao garantir playlist Geral: %v", err)
 	}
+	if removed, err := st.CleanupMissingTrackFiles(); err != nil {
+		log.Printf("aviso: falha ao limpar registros sem arquivo: %v", err)
+	} else if removed > 0 {
+		log.Printf("limpeza: %d registro(s) removido(s) por arquivo ausente em data/", removed)
+	}
 
 	api := &httpapi.API{Store: st, DataDir: cfg.DataDir}
 	mux := httpapi.NewMux(api)

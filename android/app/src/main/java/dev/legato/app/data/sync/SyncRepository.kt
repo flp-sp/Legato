@@ -127,6 +127,7 @@ class SyncRepository(private val context: Context) {
 
         // 3) Baixar arquivos faltantes
         val pending = dao.listAllTracks().filter { !it.downloaded || it.localPath.isNullOrBlank() || !File(it.localPath ?: "").exists() }
+        var failures = 0
         for ((index, track) in pending.withIndex()) {
             val dest = File(musicDir(), "${track.id}.${track.format.ifBlank { "bin" }}")
             onProgress(
@@ -137,34 +138,64 @@ class SyncRepository(private val context: Context) {
                     trackTitle = track.title
                 )
             )
-            api.downloadTrack(result.serverBaseUrl, track.id, dest) { bytesRead, totalBytes ->
+            try {
+                api.downloadTrack(result.serverBaseUrl, track.id, dest) { bytesRead, totalBytes ->
+                    onProgress(
+                        SyncProgress(
+                            phase = "Baixando músicas",
+                            current = index + 1,
+                            total = pending.size,
+                            trackTitle = track.title,
+                            bytesRead = bytesRead,
+                            totalBytes = totalBytes
+                        )
+                    )
+                }
+                dao.setTrackDownloaded(track.id, dest.absolutePath, true)
+            } catch (_: Exception) {
+                failures++
+                runCatching { if (dest.exists()) dest.delete() }
+                dao.setTrackDownloaded(track.id, null, false)
                 onProgress(
                     SyncProgress(
-                        phase = "Baixando músicas",
+                        phase = "Baixando músicas (falhas: $failures)",
                         current = index + 1,
                         total = pending.size,
-                        trackTitle = track.title,
-                        bytesRead = bytesRead,
-                        totalBytes = totalBytes
+                        trackTitle = track.title
                     )
                 )
             }
-            dao.setTrackDownloaded(track.id, dest.absolutePath, true)
         }
 
-        onProgress(SyncProgress(phase = "Concluído", current = pending.size, total = pending.size))
+        onProgress(
+            SyncProgress(
+                phase = if (failures == 0) "Concluído" else "Concluído com falhas ($failures)",
+                current = pending.size,
+                total = pending.size
+            )
+        )
     }
 
     suspend fun uploadAudio(uri: Uri, playlist: String): String = withContext(Dispatchers.IO) {
         val baseUrl = api.discoverServer() ?: error("Servidor não encontrado para upload")
-        val name = queryDisplayName(uri) ?: "upload.mp3"
+        val displayName = (queryDisplayName(uri) ?: "audio.mp3")
+            .substringAfterLast('/')
+            .substringAfterLast('\\')
+            .ifBlank { "audio.mp3" }
         val mime = context.contentResolver.getType(uri) ?: "audio/mpeg"
-        val temp = File(context.cacheDir, "upload-$name")
+        val ext = displayName.substringAfterLast('.', "")
+        val temp = File.createTempFile("legato-upload-", if (ext.isNotBlank()) ".$ext" else null, context.cacheDir)
         context.contentResolver.openInputStream(uri)?.use { input ->
             FileOutputStream(temp).use { output -> input.copyTo(output) }
         } ?: error("Não foi possível ler o arquivo selecionado")
         try {
-            api.uploadTrack(baseUrl, temp, playlist.ifBlank { "Geral" }, mime)
+            api.uploadTrack(
+                baseUrl = baseUrl,
+                file = temp,
+                playlist = playlist.ifBlank { "Geral" },
+                mimeType = mime,
+                displayName = displayName
+            )
         } finally {
             temp.delete()
         }
