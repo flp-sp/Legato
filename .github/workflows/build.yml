@@ -23,7 +23,12 @@ jobs:
           java-version: '17'
 
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          # v3 instala o pacote obsoleto "tools", que foi removido do repositório
+          # e faz o sdkmanager falhar com exit code 1.
+          # O action separa os pacotes por espaço (não por linha).
+          packages: platform-tools platforms;android-36 build-tools;36.0.0
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
