@@ -103,7 +103,7 @@ jobs:
       - name: Build cliente desktop (.deb e .rpm)
         run: ./gradlew packageDeb packageRpm
 
-      - name: Preparar linux.zip (somente cliente: deb + rpm)
+      - name: "Preparar linux.zip (somente cliente: deb + rpm)"
         run: |
           mkdir -p ../dist/linux
           find build/compose/binaries/main/deb -type f -name '*.deb' -exec cp {} ../dist/linux/ \;
