@@ -7,7 +7,7 @@ plugins {
 
 android {
     namespace = "dev.legato.app"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "dev.legato.app"
