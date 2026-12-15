@@ -118,10 +118,10 @@ O desenvolvimento deve ser feito em **etapas pequenas e versionadas no Git** (co
 - [x] Progresso de sincronização
 
 ### Etapa 4 — Player MVP
-- [ ] Biblioteca local (somente músicas baixadas)
-- [ ] Fila, controles básicos, timeline, loop
-- [ ] Reprodução em background + notificação de mídia
-- [ ] Controles externos/Bluetooth
+- [x] Biblioteca local (somente músicas baixadas)
+- [x] Fila, controles básicos, timeline, loop
+- [x] Reprodução em background + notificação de mídia
+- [x] Controles externos/Bluetooth
 
 ### Etapa 5 — Playlists e polimento
 - [ ] Playlist Geral + seleção de playlist no upload

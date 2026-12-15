@@ -7,6 +7,9 @@ import dev.legato.app.data.local.TrackEntity
 import dev.legato.app.data.sync.SyncCheckResult
 import dev.legato.app.data.sync.SyncProgress
 import dev.legato.app.data.sync.SyncRepository
+import dev.legato.app.player.PlayerRepository
+import dev.legato.app.player.PlayerUiState
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -23,17 +26,36 @@ data class UiState(
     val downloadedTracks: List<TrackEntity> = emptyList(),
     val pendingCount: Int = 0,
     val askedThisLaunch: Boolean = false,
-    val progress: SyncProgress? = null
+    val progress: SyncProgress? = null,
+    val player: PlayerUiState = PlayerUiState()
 )
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val repo = SyncRepository(app)
+    val playerRepo = PlayerRepository(app)
     private val _ui = MutableStateFlow(UiState())
     val ui: StateFlow<UiState> = _ui.asStateFlow()
 
     private var lastCheck: SyncCheckResult? = null
 
     init {
+        playerRepo.connect()
+        viewModelScope.launch {
+            playerRepo.state.collect { p ->
+                _ui.value = _ui.value.copy(player = p)
+            }
+        }
+        viewModelScope.launch {
+            while (true) {
+                // Atualiza posição da barra enquanto toca
+                val c = playerRepo
+                val p = c.state.value
+                if (p.connected && p.isPlaying) {
+                    _ui.value = _ui.value.copy(player = c.state.value)
+                }
+                delay(500)
+            }
+        }
         refresh()
     }
 
@@ -112,6 +134,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 )
             }
         }
+    }
+
+    fun playTrack(index: Int) {
+        playerRepo.playTracks(_ui.value.downloadedTracks, index)
+    }
+
+    fun playAllShuffled() {
+        playerRepo.playShuffled(_ui.value.downloadedTracks)
+    }
+
+    override fun onCleared() {
+        playerRepo.release()
+        super.onCleared()
     }
 
     private fun progressLabel(p: SyncProgress): String {
