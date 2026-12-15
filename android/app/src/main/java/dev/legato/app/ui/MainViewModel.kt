@@ -145,6 +145,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun syncNow() {
+        if (lastCheck != null) {
+            confirmSync()
+        } else {
+            refresh()
+        }
+    }
+
     fun tracksForPlaylist(name: String): List<TrackEntity> {
         return _ui.value.downloadedTracks.filter { it.playlistName == name }
     }

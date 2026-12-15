@@ -79,6 +79,7 @@ import java.nio.charset.StandardCharsets
 fun HomeScreen(
     state: UiState,
     onRefresh: () -> Unit,
+    onSyncNow: () -> Unit,
     onUploadClick: () -> Unit,
     onPlaylistClick: (String) -> Unit
 ) {
@@ -108,7 +109,7 @@ fun HomeScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             item {
-                StatusCard(state)
+                StatusCard(state = state, onSyncClick = onSyncNow)
             }
 
             item {
@@ -150,15 +151,23 @@ fun HomeScreen(
 }
 
 @Composable
-private fun StatusCard(state: UiState) {
+private fun StatusCard(state: UiState, onSyncClick: () -> Unit) {
+    val canSyncNow = state.outdated && !state.syncing && !state.checking
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (canSyncNow) Modifier.clickable(onClick = onSyncClick) else Modifier)
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(state.statusMessage, style = MaterialTheme.typography.bodyMedium)
             if (state.outdated) {
-                Text("Cliente desatualizado", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                Text(
+                    if (canSyncNow) "Cliente desatualizado — toque para atualizar" else "Cliente desatualizado",
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium
+                )
             }
             if (state.pendingCount > 0) {
                 Text("Pendências: ${state.pendingCount}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -7,6 +7,8 @@ Thumbs.db
 server/bin/
 server/data/
 server/tmp/
+server/.legato-server.pid
+server/legato-server.log
 *.test
 
 # Android

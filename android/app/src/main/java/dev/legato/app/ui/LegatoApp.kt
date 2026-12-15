@@ -145,6 +145,7 @@ fun LegatoApp(vm: MainViewModel) {
                 HomeScreen(
                     state = state,
                     onRefresh = vm::refresh,
+                    onSyncNow = vm::syncNow,
                     onUploadClick = { picker.launch(arrayOf("audio/*")) },
                     onPlaylistClick = { name ->
                         nav.navigate("playlist/${encodeNavArg(name)}")
