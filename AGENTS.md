@@ -30,15 +30,18 @@ Legato é um player de música **pessoal, self-hosted e offline-first**.
 ├── README.md
 ├── LICENSE
 ├── .gitignore
+├── .github/workflows/build.yml  # CI: gera android.zip, windows.zip, linux.zip (somente clientes)
 ├── sdd/SPECS/              # Especificações do produto/comportamento
 ├── server/                 # API em Go + SQLite (MVP)
 │   ├── cmd/legato-server/  # entrypoint
 │   ├── internal/config/    # porta/hosts/config
 │   ├── internal/httpapi/   # rotas/handlers HTTP
-│   ├── internal/db/        # SQLite (Etapa 1)
+│   ├── internal/db/        # SQLite
 │   └── Makefile
-└── android/                # App Android (Kotlin + Compose, MVP)
-    └── app/src/main/java/dev/legato/app/core/ServerConfig.kt
+├── android/                # App Android (Kotlin + Compose, MVP)
+│   └── app/src/main/java/dev/legato/app/core/ServerConfig.kt
+└── desktop/                # Cliente desktop (Kotlin/JVM + Compose Desktop)
+    └── src/main/kotlin/dev/legato/desktop/core/ServerConfig.kt
 ```
 
 Se a estrutura mudar, atualizar este arquivo e o `README.md`.
@@ -77,6 +80,12 @@ Se o comportamento mudar, **atualizar a spec no mesmo trabalho**.
 - Biblioteca local deve refletir apenas músicas baixadas.
 - Não tocar por streaming remoto.
 
+### Desktop (Kotlin/JVM + Compose Desktop)
+- Cliente desktop separado (`desktop/`), compartilhando contrato/comportamento com o Android (mesmos hosts/porta e regras de sync).
+- Sem streaming: tocar apenas arquivos baixados localmente.
+- Persistência local em SQLite no diretório de dados do usuário.
+- Empacotamento via `jpackage` (Compose Desktop): `.deb` e `.rpm` no Linux; app image no Windows.
+
 ### Comandos
 
 Servidor (`server/`):
@@ -94,6 +103,14 @@ Android (`android/`):
 - Base Gradle/Compose criada na Etapa 2 (validar no Android Studio/SDK local).
 - Configuração fixa de descoberta: `android/app/src/main/java/dev/legato/app/core/ServerConfig.kt`.
 - Pacotes principais: `core/` (config), `data/local/` (Room), `data/remote/` (API), `data/sync/` (diff/sync), `ui/` (ViewModel/telas).
+
+Desktop (`desktop/`):
+
+```bash
+cd desktop && ./gradlew run            # executar em desenvolvimento
+cd desktop && ./gradlew packageAppImage # app portátil (SO atual)
+cd desktop && ./gradlew packageDeb packageRpm # Linux (deb/rpm)
+```
 
 ## Segurança e privacidade
 

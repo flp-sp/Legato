@@ -22,7 +22,7 @@ Em desenvolvimento inicial (MVP em planejamento/implementação).
 
 - **Servidor:** Go + SQLite
 - **Cliente mobile (prioridade):** Android nativo com Kotlin + Jetpack Compose
-- **Desktop/Web:** planejados (fora do MVP)
+- **Cliente desktop:** Kotlin/JVM + Compose Desktop (Windows/Linux)
 
 ## Funcionalidades do MVP
 
@@ -35,7 +35,7 @@ Em desenvolvimento inicial (MVP em planejamento/implementação).
 - Controles de mídia externos (ex.: Bluetooth)
 - Playlists (incluindo a playlist padrão **Geral**)
 
-Fora do MVP (roadmap): enriquecimento externo de metadados, streaming, upload retomável, desktop, web, multiusuário.
+Fora do MVP (roadmap): enriquecimento externo de metadados, streaming, upload retomável, web, multiusuário.
 
 ## Arquitetura (resumo)
 
@@ -54,14 +54,16 @@ Detalhes nas specs em [`sdd/SPECS/`](./sdd/SPECS/).
 ├── AGENTS.md
 ├── LICENSE
 ├── .gitignore
+├── .github/workflows/   # CI (build dos clientes)
 ├── sdd/
 │   └── SPECS/
 │       ├── 1_funcionalidade_principal.md
 │       ├── metadata.md
 │       ├── playlists.md
 │       └── uploads.md
-├── server/      # API Go + SQLite (base criada)
-└── android/     # app Android (Kotlin + Compose; base/config criada)
+├── server/      # API Go + SQLite
+├── android/     # cliente Android (Kotlin + Compose)
+└── desktop/     # cliente desktop (Kotlin/JVM + Compose Desktop)
 ```
 
 ## Como executar
@@ -155,6 +157,43 @@ Comportamento esperado no MVP:
 - O app tenta conectar em `http://flp-homelab.local:4747` e `http://flp-homelab:4747`.
 - Se encontrar o servidor e houver diferença, pergunta se deseja sincronizar (1x por inicialização).
 - Apenas músicas baixadas localmente aparecem para reprodução.
+
+### Desktop (Kotlin/JVM + Compose Desktop)
+
+Pré-requisitos:
+
+- JDK 17+
+- O servidor Legato acessível na rede (LAN/Tailscale), como no Android
+
+Executar em desenvolvimento:
+
+```bash
+cd desktop
+./gradlew run
+```
+
+Empacotar localmente (no SO alvo):
+
+```bash
+cd desktop
+./gradlew packageAppImage   # app portátil
+./gradlew packageDeb        # Linux (.deb)
+./gradlew packageRpm        # Linux (.rpm)
+```
+
+Observações do porte desktop (MVP):
+
+- Mesmo comportamento de sync do Android: descobre `flp-homelab.local` / `flp-homelab:4747`, pergunta sync **1x por inicialização** quando há diferença.
+- Sem streaming: só toca músicas baixadas localmente.
+- Biblioteca local em SQLite no diretório de dados do usuário (ex.: `~/.local/share/legato/` no Linux, `%APPDATA%\\Legato\\` no Windows).
+
+### CI (GitHub Actions)
+
+O workflow `.github/workflows/build.yml` compila os clientes e publica 3 artefatos (somente cliente):
+
+- `android.zip` — APK do cliente Android
+- `windows.zip` — cliente desktop Windows (app portátil)
+- `linux.zip` — cliente desktop Linux (`.deb` + `.rpm`)
 
 ## Segurança
 

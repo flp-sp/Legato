@@ -1,0 +1,117 @@
+name: Build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  android:
+    name: android.zip
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build APK debug (cliente)
+        run: ./gradlew :app:assembleDebug
+
+      - name: Preparar android.zip (somente cliente)
+        run: |
+          mkdir -p ../dist/android
+          cp app/build/outputs/apk/debug/app-debug.apk ../dist/android/legato-android.apk
+
+      - name: Upload android.zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: android.zip
+          path: dist/android/
+
+  windows:
+    name: windows.zip
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: desktop
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build cliente desktop (Windows app image)
+        run: ./gradlew packageAppImage
+
+      - name: Preparar windows.zip (somente cliente)
+        run: |
+          mkdir -p ../dist/windows
+          cp -r build/compose/binaries/main/app/* ../dist/windows/
+
+      - name: Upload windows.zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows.zip
+          path: dist/windows/
+
+  linux:
+    name: linux.zip
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Instalar dependências de empacotamento (deb/rpm)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fakeroot rpm
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build cliente desktop (.deb e .rpm)
+        run: ./gradlew packageDeb packageRpm
+
+      - name: Preparar linux.zip (somente cliente: deb + rpm)
+        run: |
+          mkdir -p ../dist/linux
+          find build/compose/binaries/main/deb -type f -name '*.deb' -exec cp {} ../dist/linux/ \;
+          find build/compose/binaries/main/rpm -type f -name '*.rpm' -exec cp {} ../dist/linux/ \;
+          echo "Conteúdo do linux.zip:" && ls -la ../dist/linux
+
+      - name: Upload linux.zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux.zip
+          path: dist/linux/

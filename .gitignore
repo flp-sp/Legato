@@ -27,3 +27,13 @@ android/.cxx/
 .env
 .env.*
 !.env.example
+
+# Desktop (Compose/JVM)
+desktop/.gradle/
+desktop/build/
+desktop/.idea/
+desktop/.kotlin/
+desktop/local.properties
+
+# Artefatos locais de CI/build
+dist/
