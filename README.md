@@ -186,6 +186,7 @@ Observações do porte desktop (MVP):
 - Mesmo comportamento de sync do Android: descobre `flp-homelab.local` / `flp-homelab:4747`, pergunta sync **1x por inicialização** quando há diferença.
 - Sem streaming: só toca músicas baixadas localmente.
 - Biblioteca local em SQLite no diretório de dados do usuário (ex.: `~/.local/share/legato/` no Linux, `%APPDATA%\\Legato\\` no Windows).
+- Reprodução local via `ffmpeg`/`ffprobe` (precisa estar instalado no sistema).
 
 ### CI (GitHub Actions)
 

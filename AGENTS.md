@@ -84,6 +84,7 @@ Se o comportamento mudar, **atualizar a spec no mesmo trabalho**.
 - Cliente desktop separado (`desktop/`), compartilhando contrato/comportamento com o Android (mesmos hosts/porta e regras de sync).
 - Sem streaming: tocar apenas arquivos baixados localmente.
 - Persistência local em SQLite no diretório de dados do usuário.
+- Reprodução local via `ffmpeg`/`ffprobe` + JavaSound (requer `ffmpeg` instalado no sistema).
 - Empacotamento via `jpackage` (Compose Desktop): `.deb` e `.rpm` no Linux; app image no Windows.
 
 ### Comandos

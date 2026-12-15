@@ -21,15 +21,6 @@ tasks.withType<JavaCompile> {
     targetCompatibility = "17"
 }
 
-val os: org.gradle.internal.os.OperatingSystem = org.gradle.internal.os.OperatingSystem.current()
-val fxClassifier = when {
-    os.isWindows -> "win"
-    os.isLinux -> "linux"
-    os.isMacOsX -> "mac"
-    else -> "linux"
-}
-val fxVersion = "22.0.2"
-
 dependencies {
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)
@@ -42,11 +33,6 @@ dependencies {
 
     // Banco local (espelho do manifesto / estado local)
     implementation("org.xerial:sqlite-jdbc:3.46.1.3")
-
-    // Reprodução de áudio local (JavaFX Media; empacotado pelo jpackage)
-    implementation("org.openjfx:javafx-base:$fxVersion:$fxClassifier")
-    implementation("org.openjfx:javafx-graphics:$fxVersion:$fxClassifier")
-    implementation("org.openjfx:javafx-media:$fxVersion:$fxClassifier")
 }
 
 compose.desktop {
