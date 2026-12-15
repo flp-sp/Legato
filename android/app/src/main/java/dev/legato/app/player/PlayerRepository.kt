@@ -87,6 +87,48 @@ class PlayerRepository(private val context: Context) {
         if (c.currentPosition > 3000) c.seekTo(0) else c.seekToPreviousMediaItem()
     }
 
+    /**
+     * Remove do player as músicas apagadas após uma sync.
+     * Se a música atual estiver entre elas, a fila é reconstruída e a próxima
+     * música sobrevivente começa a tocar.
+     */
+    fun removeTracksFromQueue(removedIds: Set<String>) {
+        val c = controller ?: return
+        if (removedIds.isEmpty()) return
+        val queue = _state.value.queue
+        if (queue.none { it.id in removedIds }) return
+
+        val currentId = _state.value.currentMediaId
+        if (currentId != null && currentId in removedIds) {
+            val surviving = queue.filter { it.id !in removedIds && it.toMediaItemOrNull() != null }
+            if (surviving.isEmpty()) {
+                c.stop()
+                c.clearMediaItems()
+                _state.value = _state.value.copy(
+                    isPlaying = false,
+                    currentMediaId = null,
+                    title = "",
+                    artist = "",
+                    positionMs = 0L,
+                    durationMs = 0L,
+                    queue = emptyList()
+                )
+                return
+            }
+            val currentIndex = queue.indexOfFirst { it.id == currentId }
+            val nextIndex = surviving.indexOfFirst { track ->
+                queue.indexOfFirst { it.id == track.id } > currentIndex
+            }
+            playTracks(surviving, nextIndex.coerceAtLeast(0))
+            return
+        }
+
+        for (index in queue.indices.reversed()) {
+            if (queue[index].id in removedIds) runCatching { c.removeMediaItem(index) }
+        }
+        _state.value = _state.value.copy(queue = queue.filterNot { it.id in removedIds })
+    }
+
     fun seekTo(positionMs: Long) { controller?.seekTo(positionMs) }
 
     fun cycleRepeatMode() {

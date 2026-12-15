@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -92,7 +93,7 @@ fun HomeScreen(
                     IconButton(onClick = onRefresh, enabled = !state.checking && !state.syncing) {
                         Icon(Icons.Default.Sync, contentDescription = "Sincronizar")
                     }
-                    IconButton(onClick = onUploadClick, enabled = !state.uploading) {
+                    IconButton(onClick = onUploadClick, enabled = state.canUpload) {
                         Icon(Icons.Default.CloudUpload, contentDescription = "Enviar música")
                     }
                 },
@@ -220,10 +221,12 @@ fun PlaylistScreen(
     tracks: List<TrackEntity>,
     currentTrackId: String?,
     isPlaying: Boolean,
+    canManage: Boolean,
     onBack: () -> Unit,
     onPlay: () -> Unit,
     onShuffle: () -> Unit,
-    onTrackClick: (Int) -> Unit
+    onTrackClick: (Int) -> Unit,
+    onConfigureTrack: (TrackEntity) -> Unit
 ) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -272,7 +275,9 @@ fun PlaylistScreen(
                         subtitle = listOf(track.artist.ifBlank { "Artista desconhecido" }, track.album.ifBlank { "Álbum desconhecido" }).joinToString(" • "),
                         active = active,
                         playing = active && isPlaying,
-                        onClick = { onTrackClick(index) }
+                        canManage = canManage,
+                        onClick = { onTrackClick(index) },
+                        onConfigure = { onConfigureTrack(track) }
                     )
                 }
             }
@@ -281,7 +286,15 @@ fun PlaylistScreen(
 }
 
 @Composable
-private fun TrackRow(title: String, subtitle: String, active: Boolean, playing: Boolean, onClick: () -> Unit) {
+private fun TrackRow(
+    title: String,
+    subtitle: String,
+    active: Boolean,
+    playing: Boolean,
+    canManage: Boolean,
+    onClick: () -> Unit,
+    onConfigure: () -> Unit
+) {
     val bg = if (active) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f) else MaterialTheme.colorScheme.surface
     Card(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
@@ -302,6 +315,11 @@ private fun TrackRow(title: String, subtitle: String, active: Boolean, playing: 
             Column(modifier = Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (canManage) {
+                IconButton(onClick = onConfigure) {
+                    Icon(Icons.Default.MoreHoriz, contentDescription = "Configurar música")
+                }
             }
         }
     }

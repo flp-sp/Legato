@@ -26,6 +26,10 @@ Permitir que o usuário toque sua biblioteca pessoal offline no Android, com sin
 - Alterar manualmente a ordem da fila.
 - Gerar fila aleatória a partir de uma playlist.
 
+### Gerenciamento de músicas no cliente
+- O cliente permite apagar uma música e mudar a playlist de uma música, conforme `gestao_musicas.md`.
+- Os controles de gerenciamento e o botão de adicionar músicas só ficam habilitados quando o servidor foi descoberto **e** uma sincronização foi confirmada nesta abertura (ou quando não há nada para sincronizar).
+
 ### Controles
 - Play / Pause.
 - Seek por timeline (barra de progresso da música atual).
@@ -38,6 +42,7 @@ Permitir que o usuário toque sua biblioteca pessoal offline no Android, com sin
 ### Estado do player
 - Persistir fila e posição atual localmente (para retomar após fechar o app), quando viável no MVP.
 - Ao remover uma música local por sync, o player deve tratar o item indisponível com segurança (pular/atualizar fila).
+- Se a música removida estiver tocando, o player avança para a próxima da fila; se não houver próxima, para e limpa a fila. Se estiver apenas na fila, é removida sem interromper a reprodução.
 
 ## Requisitos Android (obrigatórios)
 
@@ -60,7 +65,9 @@ Permitir que o usuário toque sua biblioteca pessoal offline no Android, com sin
 ### Regra de confirmação
 - Quando houver conexão com o servidor, o app deve perguntar ao usuário se deseja sincronizar.
 - A pergunta deve acontecer **uma vez por inicialização** (o usuário decide uma vez por abertura do app).
-- O usuário pode recusar; nesse caso o app segue em modo offline com os dados locais.
+- O usuário pode recusar; nesse caso o app segue em modo offline com os dados locais e os controles de gerenciamento/upload permanecem desabilitados nesta abertura.
+- A sincronização disparada por uma ação de gerenciamento (exclusão confirmada ou **Salvar** da playlist) não abre a pergunta: a própria ação serve como confirmação nesta abertura.
+- Quando a verificação não encontra diferenças, não há sincronização a confirmar e os controles de gerenciamento/upload são liberados com o servidor descoberto.
 
 ### Fluxo de sync (quando confirmada)
 1. Cliente consulta o manifesto do servidor.
@@ -71,6 +78,7 @@ Permitir que o usuário toque sua biblioteca pessoal offline no Android, com sin
    - atualiza metadados/playlists locais.
 4. Exibe progresso durante a sincronização.
 5. Ao final, atualiza a biblioteca local.
+6. Quando a sync é disparada pelo gerenciamento de músicas, usa um manifesto fresco (não reaproveita o diff calculado na abertura).
 
 ### Cliente desatualizado
 - Se o cliente detectar diferença entre local e servidor, deve mostrar aviso de **"cliente desatualizado"**.
@@ -102,3 +110,5 @@ Permitir que o usuário toque sua biblioteca pessoal offline no Android, com sin
 - Após sync confirmada, novas músicas do servidor ficam disponíveis localmente.
 - Sem sync/download, músicas não baixadas não aparecem para reprodução.
 - O servidor não é usado para streaming de áudio.
+- Com servidor descoberto e sync confirmada, o cliente permite apagar uma música e mudar sua playlist, aplicando a mudança no servidor e sincronizando em seguida, sem nova pergunta de sync.
+- Ao apagar a música que está tocando, o player avança para a próxima da fila.

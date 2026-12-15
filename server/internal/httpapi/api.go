@@ -30,6 +30,7 @@ func NewMux(api *API) *http.ServeMux {
 	mux.HandleFunc("GET /health", HealthHandler)
 	mux.HandleFunc("GET /manifest", api.ManifestHandler)
 	mux.HandleFunc("GET /playlists", api.PlaylistsHandler)
+	mux.HandleFunc("POST /tracks/changes", api.TrackChangesHandler)
 	mux.HandleFunc("POST /upload", api.UploadHandler)
 	mux.HandleFunc("GET /tracks/{id}/download", api.DownloadHandler)
 	mux.HandleFunc("GET /tracks/{id}/cover", api.CoverHandler)
@@ -52,6 +53,99 @@ func (a *API) PlaylistsHandler(w http.ResponseWriter, _ *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"playlists": items})
+}
+
+type trackChangeRequest struct {
+	TrackID   string `json:"track_id"`
+	Operation string `json:"operation"`
+	Playlist  *struct {
+		ID   int64  `json:"id"`
+		Name string `json:"name"`
+	} `json:"playlist"`
+}
+
+// TrackChangesHandler aplica uma alteração por música: exclusão ou mudança de playlist.
+// A alteração no DB é atômica (ver Store.ApplyTrackChange).
+func (a *API) TrackChangesHandler(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	var req trackChangeRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "payload inválido")
+		return
+	}
+
+	trackID := strings.TrimSpace(req.TrackID)
+	operation := strings.ToLower(strings.TrimSpace(req.Operation))
+	if trackID == "" {
+		writeError(w, http.StatusBadRequest, "campo 'track_id' é obrigatório")
+		return
+	}
+	if operation != "delete" && operation != "move" {
+		writeError(w, http.StatusBadRequest, "operação inválida (use 'delete' ou 'move')")
+		return
+	}
+
+	var playlistID int64
+	var playlistName string
+	if req.Playlist != nil {
+		playlistID = req.Playlist.ID
+		playlistName = strings.TrimSpace(req.Playlist.Name)
+	}
+	if operation == "move" && playlistID <= 0 && playlistName == "" {
+		writeError(w, http.StatusBadRequest, "informe 'playlist' com 'id' ou 'name'")
+		return
+	}
+
+	result, err := a.Store.ApplyTrackChange(store.TrackChangeInput{
+		TrackID:      trackID,
+		Operation:    operation,
+		PlaylistID:   playlistID,
+		PlaylistName: playlistName,
+	})
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "música ou playlist não encontrada")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "erro ao aplicar alteração: "+err.Error())
+		return
+	}
+
+	response := map[string]any{
+		"status":    "ok",
+		"operation": operation,
+		"track_id":  trackID,
+	}
+	var warning string
+	switch operation {
+	case "delete":
+		path, ok := a.dataFilePath(result.StoragePath)
+		if !ok {
+			warning = "registro removido, mas o caminho do arquivo está fora do diretório de dados"
+		} else if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+			warning = fmt.Sprintf("registro removido, mas falha ao remover arquivo: %v", err)
+		}
+	case "move":
+		response["playlist"] = result.Playlist
+	}
+	if warning != "" {
+		response["warning"] = warning
+	}
+	writeJSON(w, http.StatusOK, response)
+}
+
+// dataFilePath impede que um storage_path inválido apague arquivos fora do DataDir.
+func (a *API) dataFilePath(path string) (string, bool) {
+	if strings.TrimSpace(path) == "" {
+		return "", false
+	}
+	clean := filepath.Clean(path)
+	base := filepath.Clean(a.DataDir)
+	rel, err := filepath.Rel(base, clean)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) || filepath.IsAbs(rel) {
+		return "", false
+	}
+	return clean, true
 }
 
 var allowedFormats = map[string]string{

@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.legato.app.data.local.TrackEntity
 import dev.legato.app.data.local.displayTitle
+import dev.legato.app.data.remote.TrackChangeRequest
 import dev.legato.app.data.sync.SyncCheckResult
 import dev.legato.app.data.sync.SyncProgress
 import dev.legato.app.data.sync.SyncRepository
@@ -37,8 +38,17 @@ data class UiState(
     val progress: SyncProgress? = null,
     val uploading: Boolean = false,
     val uploadMessage: String? = null,
-    val player: PlayerUiState = PlayerUiState()
-)
+    val player: PlayerUiState = PlayerUiState(),
+    val syncConfirmedThisLaunch: Boolean = false,
+    val trackChanging: Boolean = false,
+    val trackChangeMessage: String? = null
+) {
+    val canManageServerActions: Boolean
+        get() = serverConnected && syncConfirmedThisLaunch && !checking && !syncing && !trackChanging && !uploading
+
+    val canUpload: Boolean
+        get() = serverConnected && syncConfirmedThisLaunch && !checking && !syncing && !trackChanging && !uploading
+}
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val repo = SyncRepository(app)
@@ -88,10 +98,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
             val outdated = result.diff.hasChanges
             val shouldAsk = outdated && !_ui.value.askedThisLaunch
+            // Sem diferenças, não há sincronização a confirmar: os controles são liberados.
+            // Com diferenças ainda não respondidas, a confirmação é exigida novamente.
+            val confirmedThisLaunch = if (shouldAsk) false else (_ui.value.syncConfirmedThisLaunch || !outdated)
             _ui.value = _ui.value.copy(
                 checking = false,
                 serverConnected = true,
                 serverBaseUrl = result.serverBaseUrl,
+                syncConfirmedThisLaunch = confirmedThisLaunch,
                 promptSync = shouldAsk,
                 outdated = outdated,
                 statusMessage = if (outdated) "Cliente desatualizado. Sincronização disponível." else "Biblioteca atualizada.",
@@ -113,7 +127,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun confirmSync() {
         val result = lastCheck ?: return
         viewModelScope.launch {
-            _ui.value = _ui.value.copy(promptSync = false, askedThisLaunch = true, syncing = true, statusMessage = "Sincronizando...", progress = null)
+            _ui.value = _ui.value.copy(
+                promptSync = false,
+                askedThisLaunch = true,
+                syncConfirmedThisLaunch = true,
+                syncing = true,
+                statusMessage = "Sincronizando...",
+                progress = null
+            )
             runCatching {
                 repo.performSync(result) { progress ->
                     _ui.value = _ui.value.copy(progress = progress, statusMessage = progressLabel(progress))
@@ -196,6 +217,88 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun clearUploadMessage() { _ui.value = _ui.value.copy(uploadMessage = null) }
+
+    fun deleteTrack(trackId: String) {
+        applyTrackChange(TrackChangeRequest(trackId = trackId, operation = "delete"))
+    }
+
+    fun moveTrack(trackId: String, playlistName: String) {
+        applyTrackChange(
+            TrackChangeRequest(
+                trackId = trackId,
+                operation = "move",
+                playlistName = playlistName.trim().ifBlank { "Geral" }
+            )
+        )
+    }
+
+    private fun applyTrackChange(change: TrackChangeRequest) {
+        viewModelScope.launch {
+            _ui.value = _ui.value.copy(
+                trackChanging = true,
+                syncing = true,
+                statusMessage = "Salvando alteração...",
+                progress = null
+            )
+            var savedOnServer = false
+            runCatching {
+                val result = repo.applyTrackChange(change)
+                savedOnServer = true
+                val freshCheck = repo.checkServerAndDiff() ?: error("Servidor não encontrado ao sincronizar")
+                val removedIds = freshCheck.diff.removedTracks.map { it.id }.toSet()
+                repo.performSync(freshCheck) { progress ->
+                    _ui.value = _ui.value.copy(progress = progress, statusMessage = progressLabel(progress))
+                }
+                Pair(removedIds, result.warning)
+            }.onSuccess { (removedIds, warning) ->
+                val downloaded = repo.listDownloadedTracks()
+                val pending = repo.pendingDownloadTracks().size
+                _ui.value = _ui.value.copy(
+                    trackChanging = false,
+                    syncing = false,
+                    syncConfirmedThisLaunch = true,
+                    outdated = pending > 0,
+                    statusMessage = if (pending > 0) {
+                        "Alteração salva. Sync parcial: $pending item(ns) pendente(s)."
+                    } else {
+                        "Alteração salva e sincronizada."
+                    },
+                    downloadedTracks = downloaded,
+                    playlists = buildPlaylists(downloaded),
+                    pendingCount = pending,
+                    progress = null,
+                    trackChangeMessage = if (warning.isNullOrBlank()) {
+                        "Alteração salva e sincronizada."
+                    } else {
+                        "Alteração salva, mas o servidor avisou: $warning"
+                    }
+                )
+                playerRepo.removeTracksFromQueue(removedIds)
+            }.onFailure { error ->
+                val downloaded = runCatching { repo.listDownloadedTracks() }.getOrDefault(_ui.value.downloadedTracks)
+                val pending = runCatching { repo.pendingDownloadTracks().size }.getOrDefault(_ui.value.pendingCount)
+                val detail = error.message ?: "erro desconhecido"
+                val message = if (savedOnServer) {
+                    "Alteração salva no servidor, mas a sincronização falhou: $detail"
+                } else {
+                    "Não foi possível salvar a alteração (nenhuma mudança aplicada): $detail"
+                }
+                _ui.value = _ui.value.copy(
+                    trackChanging = false,
+                    syncing = false,
+                    outdated = pending > 0,
+                    downloadedTracks = downloaded,
+                    playlists = buildPlaylists(downloaded),
+                    pendingCount = pending,
+                    statusMessage = message,
+                    trackChangeMessage = message,
+                    progress = null
+                )
+            }
+        }
+    }
+
+    fun clearTrackChangeMessage() { _ui.value = _ui.value.copy(trackChangeMessage = null) }
 
     override fun onCleared() {
         playerRepo.release()

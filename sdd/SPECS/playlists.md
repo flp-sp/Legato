@@ -47,11 +47,13 @@ Regra de mapeamento:
 - Listar playlists.
 - Visualizar músicas por playlist.
 - Atribuir playlist no upload (padrão: Geral).
-- Criar playlist (pelo menos via fluxo de upload/gestão básica, conforme implementação).
+- Criar playlist no upload ou ao mudar a playlist de uma música.
+- Mover música entre playlists pelo cliente, uma música por vez (conforme `gestao_musicas.md`).
+
+A criação e a movimentação pelo cliente só são habilitadas quando o servidor foi descoberto e uma sincronização foi confirmada nesta abertura.
 
 ### Operações desejáveis (MVP se houver tempo)
 - Renomear playlist.
-- Mover música entre playlists.
 - Excluir playlist (exceto Geral).
 
 ### Regras para exclusão/renomeação
@@ -61,8 +63,9 @@ Regra de mapeamento:
 
 ## Sincronização
 
-- O manifesto de sync deve informar a playlist de cada música.
-- O cliente deve refletir mudanças de playlist na próxima sincronização confirmada.
+- O manifesto de sync informa a playlist de cada música.
+- Ao mover uma música, o cliente envia a alteração ao servidor e roda uma sincronização completa em seguida, refletindo a nova playlist localmente sem abrir a pergunta padrão de sync.
+- A criação de playlist feita nesse fluxo é atômica com a movimentação: se a movimentação falhar, a playlist não é criada.
 - Se uma playlist deixar de existir no servidor, o cliente aplica a regra canônica recebida (músicas em Geral).
 
 ## Critérios de aceite (MVP)
@@ -72,3 +75,5 @@ Regra de mapeamento:
 - Cliente lista músicas separadas por playlist após sync.
 - Subpastas (quando usadas na organização/importação) não criam playlists aninhadas; pertencem à playlist raiz.
 - Nenhuma música fica “órfã” sem playlist.
+- Cliente consegue mover uma música para outra playlist e criar uma playlist nova dentro desse fluxo.
+- Falha ao mover/criar não deixa registro parcial no servidor.

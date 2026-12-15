@@ -265,3 +265,133 @@ func (s *Store) CleanupMissingTrackFiles() (int, error) {
 	}
 	return len(miss), nil
 }
+
+// TrackChangeInput descreve uma única alteração aplicada ao DB em transação.
+// Operações aceitas: "delete" e "move".
+type TrackChangeInput struct {
+	TrackID      string
+	Operation    string
+	PlaylistID   int64
+	PlaylistName string
+}
+
+type TrackChangeResult struct {
+	StoragePath string
+	Playlist    model.Playlist
+}
+
+// ApplyTrackChange aplica exclusão ou mudança de playlist de uma música.
+// Toda a alteração no banco acontece em uma transação: em caso de erro, nada é persistido.
+func (s *Store) ApplyTrackChange(in TrackChangeInput) (TrackChangeResult, error) {
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return TrackChangeResult{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var result TrackChangeResult
+
+	switch in.Operation {
+	case "delete":
+		path, err := storagePathTx(tx, in.TrackID)
+		if err != nil {
+			return TrackChangeResult{}, err
+		}
+		res, err := tx.Exec(`DELETE FROM tracks WHERE id = ?`, in.TrackID)
+		if err != nil {
+			return TrackChangeResult{}, err
+		}
+		affected, err := res.RowsAffected()
+		if err != nil {
+			return TrackChangeResult{}, err
+		}
+		if affected == 0 {
+			return TrackChangeResult{}, ErrNotFound
+		}
+		result.StoragePath = path
+
+	case "move":
+		playlist, err := playlistForChangeTx(tx, in.PlaylistID, in.PlaylistName)
+		if err != nil {
+			return TrackChangeResult{}, err
+		}
+		res, err := tx.Exec(
+			`UPDATE tracks SET playlist_id = ?, updated_at = ? WHERE id = ?`,
+			playlist.ID, nowUTC(), in.TrackID,
+		)
+		if err != nil {
+			return TrackChangeResult{}, err
+		}
+		affected, err := res.RowsAffected()
+		if err != nil {
+			return TrackChangeResult{}, err
+		}
+		if affected == 0 {
+			// rollback também desfaz a playlist criada nesta operação
+			return TrackChangeResult{}, ErrNotFound
+		}
+		result.Playlist = playlist
+
+	default:
+		return TrackChangeResult{}, fmt.Errorf("operação inválida: %q", in.Operation)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return TrackChangeResult{}, err
+	}
+	return result, nil
+}
+
+func storagePathTx(tx *sql.Tx, id string) (string, error) {
+	var path string
+	err := tx.QueryRow(`SELECT storage_path FROM tracks WHERE id = ?`, id).Scan(&path)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	return path, err
+}
+
+func playlistForChangeTx(tx *sql.Tx, id int64, name string) (model.Playlist, error) {
+	if id > 0 {
+		var p model.Playlist
+		err := tx.QueryRow(`SELECT id, name, name_normalized, created_at, updated_at FROM playlists WHERE id = ?`, id).
+			Scan(&p.ID, &p.Name, &p.NameNormalized, &p.CreatedAt, &p.UpdatedAt)
+		if errors.Is(err, sql.ErrNoRows) {
+			return model.Playlist{}, ErrNotFound
+		}
+		return p, err
+	}
+
+	name = strings.TrimSpace(name)
+	if name == "" {
+		name = "Geral"
+	}
+	norm := NormalizeName(name)
+	if norm == "" {
+		name, norm = "Geral", "geral"
+	}
+
+	var p model.Playlist
+	err := tx.QueryRow(`SELECT id, name, name_normalized, created_at, updated_at FROM playlists WHERE name_normalized = ?`, norm).
+		Scan(&p.ID, &p.Name, &p.NameNormalized, &p.CreatedAt, &p.UpdatedAt)
+	if err == nil {
+		return p, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return model.Playlist{}, err
+	}
+
+	now := nowUTC()
+	res, err := tx.Exec(
+		`INSERT INTO playlists (name, name_normalized, created_at, updated_at) VALUES (?, ?, ?, ?)`,
+		name, norm, now, now,
+	)
+	if err != nil {
+		return model.Playlist{}, fmt.Errorf("criar playlist: %w", err)
+	}
+	newID, err := res.LastInsertId()
+	if err != nil {
+		return model.Playlist{}, err
+	}
+	return model.Playlist{ID: newID, Name: name, NameNormalized: norm, CreatedAt: now, UpdatedAt: now}, nil
+}

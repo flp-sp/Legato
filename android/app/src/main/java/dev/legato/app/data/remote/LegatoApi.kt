@@ -10,6 +10,7 @@ import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -19,6 +20,17 @@ data class ManifestResult(
     val serverTime: String,
     val playlists: List<PlaylistEntity>,
     val tracks: List<TrackEntity>
+)
+
+data class TrackChangeRequest(
+    val trackId: String,
+    val operation: String,
+    val playlistId: Long? = null,
+    val playlistName: String? = null
+)
+
+data class TrackChangeResult(
+    val warning: String? = null
 )
 
 class LegatoApi(
@@ -73,6 +85,30 @@ class LegatoApi(
             val text = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) error("Falha no upload (HTTP ${resp.code}): $text")
             text
+        }
+    }
+
+    suspend fun applyTrackChange(
+        baseUrl: String,
+        change: TrackChangeRequest
+    ): TrackChangeResult = withContext(Dispatchers.IO) {
+        val root = JSONObject().apply {
+            put("track_id", change.trackId)
+            put("operation", change.operation)
+            val playlist = JSONObject()
+            change.playlistId?.takeIf { it > 0 }?.let { playlist.put("id", it) }
+            change.playlistName?.takeIf { it.isNotBlank() }?.let { playlist.put("name", it) }
+            if (playlist.length() > 0) put("playlist", playlist)
+        }
+        val body = root.toString().toRequestBody("application/json; charset=utf-8".toMediaTypeOrNull())
+        val req = Request.Builder().url("$baseUrl/tracks/changes").post(body).build()
+        client.newCall(req).execute().use { resp ->
+            val text = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) error("Falha ao salvar alteração (HTTP ${resp.code}): $text")
+            val json = runCatching { JSONObject(text) }.getOrNull()
+                ?: error("Resposta inválida ao salvar alteração: $text")
+            if (json.optString("status") != "ok") error("Falha ao salvar alteração: $text")
+            TrackChangeResult(warning = json.optString("warning").takeIf { it.isNotBlank() })
         }
     }
 

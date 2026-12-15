@@ -6,6 +6,8 @@ import android.provider.OpenableColumns
 import dev.legato.app.data.local.LegatoDatabase
 import dev.legato.app.data.local.TrackEntity
 import dev.legato.app.data.remote.LegatoApi
+import dev.legato.app.data.remote.TrackChangeRequest
+import dev.legato.app.data.remote.TrackChangeResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -174,6 +176,11 @@ class SyncRepository(private val context: Context) {
                 total = pending.size
             )
         )
+    }
+
+    suspend fun applyTrackChange(change: TrackChangeRequest): TrackChangeResult = withContext(Dispatchers.IO) {
+        val baseUrl = api.discoverServer() ?: error("Servidor não encontrado para salvar alteração")
+        api.applyTrackChange(baseUrl, change)
     }
 
     suspend fun uploadAudio(uri: Uri, playlist: String): String = withContext(Dispatchers.IO) {

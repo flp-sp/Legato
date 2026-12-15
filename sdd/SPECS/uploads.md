@@ -16,6 +16,8 @@ Permitir que o usuário adicione músicas à biblioteca pessoal no servidor, com
 4. Servidor valida o arquivo, extrai metadados das tags, registra no DB e armazena o arquivo.
 5. Servidor retorna o resultado (sucesso/erro) e o item passa a constar no manifesto de sync.
 
+> O botão de adicionar músicas aparece desabilitado até que o servidor seja descoberto **e** uma sincronização seja confirmada nesta abertura do app (ver `gestao_musicas.md`).
+
 ## Regras de negócio
 
 - Upload é feito para o servidor pessoal do Legato (LAN/Tailscale).
@@ -63,3 +65,4 @@ Permitir que o usuário adicione músicas à biblioteca pessoal no servidor, com
 - Arquivo com tags tem metadados preenchidos no servidor.
 - Formato não suportado é rejeitado com erro claro.
 - Falha de rede não gera registro inconsistente (ou gera estado claramente recuperável).
+- Botão de adicionar músicas desabilitado sem servidor descoberto e sync confirmada nesta abertura.

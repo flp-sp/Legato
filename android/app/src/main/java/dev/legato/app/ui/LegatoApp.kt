@@ -95,6 +95,9 @@ fun LegatoApp(vm: MainViewModel) {
 
     var showUploadDialog by remember { mutableStateOf(false) }
     var pendingUploadUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    var trackConfigTarget by remember { mutableStateOf<TrackEntity?>(null) }
+    var pendingDelete by remember { mutableStateOf<TrackEntity?>(null) }
+    var pendingPlaylistChange by remember { mutableStateOf<TrackEntity?>(null) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) {
@@ -105,6 +108,46 @@ fun LegatoApp(vm: MainViewModel) {
 
     SyncPromptDialog(state = state, onConfirm = vm::confirmSync, onDismiss = vm::declineSyncForThisLaunch)
     UploadMessageDialog(message = state.uploadMessage, onDismiss = vm::clearUploadMessage)
+    TrackChangeMessageDialog(message = state.trackChangeMessage, onDismiss = vm::clearTrackChangeMessage)
+
+    if (trackConfigTarget != null) {
+        TrackConfigDialog(
+            track = trackConfigTarget!!,
+            onDismiss = { trackConfigTarget = null },
+            onDeleteClick = {
+                pendingDelete = trackConfigTarget
+                trackConfigTarget = null
+            },
+            onChangePlaylistClick = {
+                pendingPlaylistChange = trackConfigTarget
+                trackConfigTarget = null
+            }
+        )
+    }
+    if (pendingDelete != null) {
+        DeleteConfirmDialog(
+            track = pendingDelete!!,
+            busy = state.trackChanging || state.syncing,
+            onDismiss = { pendingDelete = null },
+            onConfirm = {
+                pendingDelete?.let { vm.deleteTrack(it.id) }
+                pendingDelete = null
+            }
+        )
+    }
+    if (pendingPlaylistChange != null) {
+        ChangePlaylistDialog(
+            track = pendingPlaylistChange!!,
+            playlists = state.playlists.map { it.name },
+            busy = state.trackChanging || state.syncing,
+            onDismiss = { pendingPlaylistChange = null },
+            onConfirm = { name ->
+                pendingPlaylistChange?.let { vm.moveTrack(it.id, name) }
+                pendingPlaylistChange = null
+            }
+        )
+    }
+
     if (showUploadDialog && pendingUploadUris.isNotEmpty()) {
         UploadDialog(
             playlists = state.playlists.map { it.name },
@@ -163,10 +206,12 @@ fun LegatoApp(vm: MainViewModel) {
                     tracks = tracks,
                     currentTrackId = state.player.currentMediaId,
                     isPlaying = state.player.isPlaying,
+                    canManage = state.canManageServerActions,
                     onBack = { nav.popBackStack() },
                     onPlay = { vm.playPlaylist(name, shuffle = false) },
                     onShuffle = { vm.playPlaylist(name, shuffle = true) },
-                    onTrackClick = { index -> vm.playTrackInPlaylist(name, index) }
+                    onTrackClick = { index -> vm.playTrackInPlaylist(name, index) },
+                    onConfigureTrack = { track -> trackConfigTarget = track }
                 )
             }
             composable("player") {
@@ -283,6 +328,146 @@ private fun UploadDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss, enabled = !uploading) { Text("Cancelar") }
+        }
+    )
+}
+
+@Composable
+private fun TrackChangeMessageDialog(message: String?, onDismiss: () -> Unit) {
+    if (message == null) return
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Gerenciar música") },
+        text = { Text(message) },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("OK") } }
+    )
+}
+
+@Composable
+private fun TrackConfigDialog(
+    track: TrackEntity,
+    onDismiss: () -> Unit,
+    onDeleteClick: () -> Unit,
+    onChangePlaylistClick: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(track.displayTitle(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        text = { Text("Escolha o que deseja fazer com esta música.") },
+        confirmButton = {
+            TextButton(onClick = onChangePlaylistClick) { Text("Mudar playlist") }
+        },
+        dismissButton = {
+            Row {
+                TextButton(onClick = onDeleteClick) { Text("Deletar") }
+                TextButton(onClick = onDismiss) { Text("Cancelar") }
+            }
+        }
+    )
+}
+
+@Composable
+private fun DeleteConfirmDialog(
+    track: TrackEntity,
+    busy: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("Apagar música?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("\"${track.displayTitle()}\" será removida do servidor e do dispositivo após a sincronização.")
+                if (busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = {
+            Button(onClick = onConfirm, enabled = !busy) {
+                Text(if (busy) "Apagando..." else "Apagar")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !busy) { Text("Cancelar") }
+        }
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ChangePlaylistDialog(
+    track: TrackEntity,
+    playlists: List<String>,
+    busy: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit
+) {
+    val options = (listOf("Geral") + playlists).filter { it.isNotBlank() }.distinct()
+    var expanded by remember { mutableStateOf(false) }
+    var selected by remember { mutableStateOf(track.playlistName.ifBlank { "Geral" }) }
+    var creatingNew by remember { mutableStateOf(false) }
+    var newPlaylistName by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("Mudar playlist") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Música: ${track.displayTitle()}")
+                ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = !expanded }) {
+                    OutlinedTextField(
+                        value = selected,
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Playlist") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+                        modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable, enabled = true).fillMaxWidth()
+                    )
+                    ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                        options.forEach { name ->
+                            DropdownMenuItem(
+                                text = { Text(name) },
+                                onClick = {
+                                    selected = name
+                                    creatingNew = false
+                                    expanded = false
+                                }
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = { Text("Criar nova playlist…") },
+                            onClick = {
+                                creatingNew = true
+                                expanded = false
+                            }
+                        )
+                    }
+                }
+                if (creatingNew) {
+                    OutlinedTextField(
+                        value = newPlaylistName,
+                        onValueChange = { newPlaylistName = it },
+                        label = { Text("Nome da nova playlist") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                if (busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val target = if (creatingNew) newPlaylistName.trim() else selected
+                    if (target.isNotBlank()) onConfirm(target)
+                },
+                enabled = !busy && (!creatingNew || newPlaylistName.isNotBlank())
+            ) {
+                Text(if (busy) "Salvando..." else "Salvar")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !busy) { Text("Cancelar") }
         }
     )
 }
