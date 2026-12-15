@@ -1,6 +1,7 @@
 package dev.legato.app.ui
 
 import android.app.Application
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.legato.app.data.local.TrackEntity
@@ -24,9 +25,14 @@ data class UiState(
     val syncing: Boolean = false,
     val statusMessage: String = "Verificando conexão com o servidor...",
     val downloadedTracks: List<TrackEntity> = emptyList(),
+    val visibleTracks: List<TrackEntity> = emptyList(),
+    val playlists: List<String> = listOf("Todas", "Geral"),
+    val selectedPlaylist: String = "Todas",
     val pendingCount: Int = 0,
     val askedThisLaunch: Boolean = false,
     val progress: SyncProgress? = null,
+    val uploading: Boolean = false,
+    val uploadMessage: String? = null,
     val player: PlayerUiState = PlayerUiState()
 )
 
@@ -41,18 +47,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     init {
         playerRepo.connect()
         viewModelScope.launch {
-            playerRepo.state.collect { p ->
-                _ui.value = _ui.value.copy(player = p)
-            }
+            playerRepo.state.collect { p -> _ui.value = _ui.value.copy(player = p) }
         }
         viewModelScope.launch {
             while (true) {
-                // Atualiza posição da barra enquanto toca
-                val c = playerRepo
-                val p = c.state.value
-                if (p.connected && p.isPlaying) {
-                    _ui.value = _ui.value.copy(player = c.state.value)
-                }
+                val p = playerRepo.state.value
+                if (p.connected && p.isPlaying) _ui.value = _ui.value.copy(player = p)
                 delay(500)
             }
         }
@@ -66,6 +66,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val pendingLocal = repo.pendingDownloadTracks().size
             val result = runCatching { repo.checkServerAndDiff() }.getOrNull()
             lastCheck = result
+            val playlists = buildPlaylists(downloaded)
+            val visible = filterTracks(downloaded, _ui.value.selectedPlaylist)
             if (result == null) {
                 _ui.value = _ui.value.copy(
                     checking = false,
@@ -75,6 +77,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     outdated = pendingLocal > 0,
                     statusMessage = if (pendingLocal > 0) "Servidor não encontrado. Há pendências locais." else "Servidor não encontrado. Modo offline.",
                     downloadedTracks = downloaded,
+                    visibleTracks = visible,
+                    playlists = playlists,
                     pendingCount = pendingLocal
                 )
                 return@launch
@@ -90,6 +94,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 outdated = outdated,
                 statusMessage = if (outdated) "Cliente desatualizado. Sincronização disponível." else "Biblioteca atualizada.",
                 downloadedTracks = downloaded,
+                visibleTracks = visible,
+                playlists = playlists,
                 pendingCount = result.diff.newTracks.size + result.diff.changedTracks.size
             )
         }
@@ -113,11 +119,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 repo.listDownloadedTracks() to repo.pendingDownloadTracks().size
             }.onSuccess { (downloaded, pending) ->
+                val playlists = buildPlaylists(downloaded)
                 _ui.value = _ui.value.copy(
                     syncing = false,
                     outdated = pending > 0,
                     statusMessage = if (pending > 0) "Sync parcial: $pending item(ns) pendente(s)." else "Sincronização concluída.",
                     downloadedTracks = downloaded,
+                    visibleTracks = filterTracks(downloaded, _ui.value.selectedPlaylist),
+                    playlists = playlists,
                     pendingCount = pending,
                     progress = null
                 )
@@ -128,6 +137,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     syncing = false,
                     outdated = pending > 0,
                     downloadedTracks = downloaded,
+                    visibleTracks = filterTracks(downloaded, _ui.value.selectedPlaylist),
+                    playlists = buildPlaylists(downloaded),
                     pendingCount = pending,
                     statusMessage = "Falha na sincronização: ${it.message ?: "erro desconhecido"}",
                     progress = null
@@ -136,17 +147,50 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun selectPlaylist(playlist: String) {
+        _ui.value = _ui.value.copy(
+            selectedPlaylist = playlist,
+            visibleTracks = filterTracks(_ui.value.downloadedTracks, playlist)
+        )
+    }
+
     fun playTrack(index: Int) {
-        playerRepo.playTracks(_ui.value.downloadedTracks, index)
+        val tracks = _ui.value.visibleTracks
+        playerRepo.playTracks(tracks, index)
     }
 
     fun playAllShuffled() {
-        playerRepo.playShuffled(_ui.value.downloadedTracks)
+        playerRepo.playShuffled(_ui.value.visibleTracks)
     }
+
+    fun upload(uri: Uri, playlist: String) {
+        viewModelScope.launch {
+            _ui.value = _ui.value.copy(uploading = true, uploadMessage = "Enviando música...")
+            runCatching { repo.uploadAudio(uri, playlist) }
+                .onSuccess {
+                    _ui.value = _ui.value.copy(uploading = false, uploadMessage = "Upload concluído. Sincronize para baixar no dispositivo.")
+                    refresh()
+                }
+                .onFailure {
+                    _ui.value = _ui.value.copy(uploading = false, uploadMessage = "Falha no upload: ${it.message ?: "erro desconhecido"}")
+                }
+        }
+    }
+
+    fun clearUploadMessage() { _ui.value = _ui.value.copy(uploadMessage = null) }
 
     override fun onCleared() {
         playerRepo.release()
         super.onCleared()
+    }
+
+    private fun buildPlaylists(tracks: List<TrackEntity>): List<String> {
+        val names = tracks.map { it.playlistName.ifBlank { "Geral" } }.distinct().sorted()
+        return listOf("Todas") + if (names.isEmpty()) listOf("Geral") else names
+    }
+
+    private fun filterTracks(tracks: List<TrackEntity>, playlist: String): List<TrackEntity> {
+        return if (playlist == "Todas") tracks else tracks.filter { it.playlistName == playlist }
     }
 
     private fun progressLabel(p: SyncProgress): String {

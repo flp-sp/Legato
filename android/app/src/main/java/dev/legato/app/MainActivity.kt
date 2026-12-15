@@ -2,14 +2,16 @@ package dev.legato.app
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.core.content.ContextCompat
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -20,13 +22,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
@@ -41,6 +46,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.media3.common.Player
 import dev.legato.app.ui.MainViewModel
 
@@ -78,25 +84,68 @@ class MainActivity : ComponentActivity() {
 fun LegatoScreen(vm: MainViewModel) {
     val state by vm.ui.collectAsState()
     val player = state.player
+    var showUploadDialog by remember { mutableStateOf(false) }
+    var uploadPlaylist by remember { mutableStateOf("Geral") }
+    var pendingUploadUri by remember { mutableStateOf<Uri?>(null) }
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            pendingUploadUri = uri
+            showUploadDialog = true
+        }
+    }
 
     if (state.promptSync) {
         AlertDialog(
             onDismissRequest = { vm.declineSyncForThisLaunch() },
             title = { Text("Sincronizar com o servidor?") },
-            text = {
-                Text("Servidor encontrado (${state.serverBaseUrl ?: ""}). Deseja sincronizar agora? Esta pergunta aparece uma vez por inicialização.")
-            },
+            text = { Text("Servidor encontrado (${state.serverBaseUrl ?: ""}). Deseja sincronizar agora? Esta pergunta aparece uma vez por inicialização.") },
             confirmButton = { Button(onClick = { vm.confirmSync() }) { Text("Sincronizar") } },
             dismissButton = { TextButton(onClick = { vm.declineSyncForThisLaunch() }) { Text("Agora não") } }
         )
     }
 
+    if (showUploadDialog && pendingUploadUri != null) {
+        AlertDialog(
+            onDismissRequest = { showUploadDialog = false; pendingUploadUri = null },
+            title = { Text("Enviar música") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Informe a playlist de destino (padrão: Geral).")
+                    OutlinedTextField(
+                        value = uploadPlaylist,
+                        onValueChange = { uploadPlaylist = it },
+                        label = { Text("Playlist") },
+                        singleLine = true
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val uri = pendingUploadUri
+                    if (uri != null) vm.upload(uri, uploadPlaylist)
+                    showUploadDialog = false
+                    pendingUploadUri = null
+                }) { Text("Enviar") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showUploadDialog = false; pendingUploadUri = null }) { Text("Cancelar") }
+            }
+        )
+    }
+
+    state.uploadMessage?.let { msg ->
+        AlertDialog(
+            onDismissRequest = { vm.clearUploadMessage() },
+            title = { Text("Upload") },
+            text = { Text(msg) },
+            confirmButton = { TextButton(onClick = { vm.clearUploadMessage() }) { Text("OK") } }
+        )
+    }
+
     Scaffold(topBar = { TopAppBar(title = { Text("Legato") }) }) { padding ->
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .padding(16.dp),
+            modifier = Modifier.fillMaxSize().padding(padding).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Card(modifier = Modifier.fillMaxWidth()) {
@@ -108,10 +157,7 @@ fun LegatoScreen(vm: MainViewModel) {
                     if (state.syncing) {
                         val p = state.progress
                         if (p != null && p.total > 0) {
-                            LinearProgressIndicator(
-                                progress = { (p.current.toFloat() / p.total.toFloat()).coerceIn(0f, 1f) },
-                                modifier = Modifier.fillMaxWidth()
-                            )
+                            LinearProgressIndicator(progress = { (p.current.toFloat() / p.total.toFloat()).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
                             val bytes = if (p.totalBytes > 0) " (${p.bytesRead / 1024} KB / ${p.totalBytes / 1024} KB)" else ""
                             Text("${p.phase}: ${p.current}/${p.total}$bytes")
                         } else {
@@ -119,11 +165,12 @@ fun LegatoScreen(vm: MainViewModel) {
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { vm.refresh() }, enabled = !state.checking && !state.syncing) {
-                            Text("Verificar conexão")
-                        }
-                        OutlinedButton(onClick = { vm.playAllShuffled() }, enabled = state.downloadedTracks.isNotEmpty()) {
-                            Text("Aleatório")
+                        Button(onClick = { vm.refresh() }, enabled = !state.checking && !state.syncing) { Text("Verificar conexão") }
+                        OutlinedButton(onClick = { vm.playAllShuffled() }, enabled = state.visibleTracks.isNotEmpty()) { Text("Aleatório") }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { picker.launch(arrayOf("audio/*")) }, enabled = !state.uploading) {
+                            Text(if (state.uploading) "Enviando..." else "Enviar música")
                         }
                     }
                 }
@@ -141,14 +188,8 @@ fun LegatoScreen(vm: MainViewModel) {
                     val position = if (seeking) seekPos.toLong() else player.positionMs.coerceAtLeast(0L)
                     Slider(
                         value = position.toFloat(),
-                        onValueChange = {
-                            seeking = true
-                            seekPos = it
-                        },
-                        onValueChangeFinished = {
-                            seeking = false
-                            vm.playerRepo.seekTo(seekPos.toLong())
-                        },
+                        onValueChange = { seeking = true; seekPos = it },
+                        onValueChangeFinished = { seeking = false; vm.playerRepo.seekTo(seekPos.toLong()) },
                         valueRange = 0f..(duration.toFloat().coerceAtLeast(1f)),
                         enabled = duration > 0
                     )
@@ -156,44 +197,40 @@ fun LegatoScreen(vm: MainViewModel) {
                         Text(formatMs(position))
                         Text(formatMs(duration))
                     }
-
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { vm.playerRepo.previous() }) { Text("Anterior") }
-                        Button(onClick = { vm.playerRepo.togglePlayPause() }) {
-                            Text(if (player.isPlaying) "Pausar" else "Tocar")
-                        }
+                        Button(onClick = { vm.playerRepo.togglePlayPause() }) { Text(if (player.isPlaying) "Pausar" else "Tocar") }
                         OutlinedButton(onClick = { vm.playerRepo.next() }) { Text("Próxima") }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { vm.playerRepo.cycleRepeatMode() }) {
-                            Text(repeatLabel(player.repeatMode))
-                        }
-                        val shuffleLabel = if (player.shuffleEnabled) "Shuffle: ON" else "Shuffle: OFF"
-                        OutlinedButton(onClick = { vm.playerRepo.toggleShuffle() }) { Text(shuffleLabel) }
+                        OutlinedButton(onClick = { vm.playerRepo.cycleRepeatMode() }) { Text(repeatLabel(player.repeatMode)) }
+                        OutlinedButton(onClick = { vm.playerRepo.toggleShuffle() }) { Text(if (player.shuffleEnabled) "Shuffle: ON" else "Shuffle: OFF") }
                     }
                 }
             }
 
             Text("Músicas baixadas (offline)", style = MaterialTheme.typography.titleMedium)
-            if (state.downloadedTracks.isEmpty()) {
-                Text("Nenhuma música baixada localmente. O cliente só toca músicas baixadas.")
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                state.playlists.forEach { pl ->
+                    FilterChip(
+                        selected = state.selectedPlaylist == pl,
+                        onClick = { vm.selectPlaylist(pl) },
+                        label = { Text(pl) }
+                    )
+                }
+            }
+
+            if (state.visibleTracks.isEmpty()) {
+                Text("Nenhuma música baixada localmente para esta seleção. O cliente só toca músicas baixadas.")
             } else {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    itemsIndexed(state.downloadedTracks, key = { _, t -> t.id }) { index, track ->
+                    itemsIndexed(state.visibleTracks, key = { _, t -> t.id }) { index, track ->
                         val playing = player.currentMediaId == track.id
-                        Card(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { vm.playTrack(index) }
-                        ) {
+                        Card(modifier = Modifier.fillMaxWidth().clickable { vm.playTrack(index) }) {
                             Column(modifier = Modifier.padding(12.dp)) {
+                                Text((if (playing) "▶ " else "") + track.title, style = MaterialTheme.typography.bodyLarge)
                                 Text(
-                                    (if (playing) "▶ " else "") + track.title,
-                                    style = MaterialTheme.typography.bodyLarge
-                                )
-                                Text(
-                                    listOf(track.artist.ifBlank { "Artista desconhecido" }, track.album.ifBlank { "Álbum desconhecido" })
-                                        .joinToString(" • "),
+                                    listOf(track.artist.ifBlank { "Artista desconhecido" }, track.album.ifBlank { "Álbum desconhecido" }).joinToString(" • "),
                                     style = MaterialTheme.typography.bodyMedium
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))

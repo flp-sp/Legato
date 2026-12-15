@@ -15,6 +15,8 @@ Etapa 2/3/4 (base MVP) criada:
 - Progresso básico de sincronização na UI
 - Player local (somente arquivos baixados) com fila, play/pause, próxima/anterior, seek, loop
 - Reprodução em background via Media3 `MediaSessionService` (notificação/controles externos/Bluetooth)
+- Filtro por playlist na biblioteca local
+- Upload de música pelo app (seleção de playlist, padrão Geral)
 
 > Não validado por build aqui (ambiente sem Android SDK/Gradle wrapper completo). Abrir no Android Studio para sincronizar e compilar.
 

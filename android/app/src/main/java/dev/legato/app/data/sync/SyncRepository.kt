@@ -1,12 +1,15 @@
 package dev.legato.app.data.sync
 
 import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
 import dev.legato.app.data.local.LegatoDatabase
 import dev.legato.app.data.local.TrackEntity
 import dev.legato.app.data.remote.LegatoApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileOutputStream
 
 data class SyncDiff(
     val newTracks: List<TrackEntity> = emptyList(),
@@ -150,6 +153,29 @@ class SyncRepository(private val context: Context) {
         }
 
         onProgress(SyncProgress(phase = "Concluído", current = pending.size, total = pending.size))
+    }
+
+    suspend fun uploadAudio(uri: Uri, playlist: String): String = withContext(Dispatchers.IO) {
+        val baseUrl = api.discoverServer() ?: error("Servidor não encontrado para upload")
+        val name = queryDisplayName(uri) ?: "upload.mp3"
+        val mime = context.contentResolver.getType(uri) ?: "audio/mpeg"
+        val temp = File(context.cacheDir, "upload-$name")
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            FileOutputStream(temp).use { output -> input.copyTo(output) }
+        } ?: error("Não foi possível ler o arquivo selecionado")
+        try {
+            api.uploadTrack(baseUrl, temp, playlist.ifBlank { "Geral" }, mime)
+        } finally {
+            temp.delete()
+        }
+    }
+
+    private fun queryDisplayName(uri: Uri): String? {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            if (idx >= 0 && c.moveToFirst()) return c.getString(idx)
+        }
+        return null
     }
 
     suspend fun listDownloadedTracks() = withContext(Dispatchers.IO) { dao.listDownloadedTracks() }

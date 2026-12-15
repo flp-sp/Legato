@@ -5,8 +5,11 @@ import dev.legato.app.data.local.PlaylistEntity
 import dev.legato.app.data.local.TrackEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.asRequestBody
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -45,6 +48,29 @@ class LegatoApi(
             if (!resp.isSuccessful) error("Falha ao buscar manifesto: HTTP ${resp.code}")
             val body = resp.body?.string().orEmpty()
             parseManifest(body)
+        }
+    }
+
+    suspend fun uploadTrack(
+        baseUrl: String,
+        file: File,
+        playlist: String,
+        mimeType: String = "audio/mpeg"
+    ): String = withContext(Dispatchers.IO) {
+        val body = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart("playlist", playlist)
+            .addFormDataPart(
+                "file",
+                file.name,
+                file.asRequestBody(mimeType.toMediaTypeOrNull())
+            )
+            .build()
+        val req = Request.Builder().url("$baseUrl/upload").post(body).build()
+        client.newCall(req).execute().use { resp ->
+            val text = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) error("Falha no upload (HTTP ${resp.code}): $text")
+            text
         }
     }
 

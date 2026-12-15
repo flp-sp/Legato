@@ -124,9 +124,9 @@ O desenvolvimento deve ser feito em **etapas pequenas e versionadas no Git** (co
 - [x] Controles externos/Bluetooth
 
 ### Etapa 5 — Playlists e polimento
-- [ ] Playlist Geral + seleção de playlist no upload
-- [ ] Listagem/filtragem por playlist
-- [ ] Ajustes de UX/erros e testes
+- [x] Playlist Geral + seleção de playlist no upload
+- [x] Listagem/filtragem por playlist
+- [x] Ajustes de UX/erros e testes (base)
 
 ### Pós-MVP
 - [ ] Upload retomável para arquivos grandes
