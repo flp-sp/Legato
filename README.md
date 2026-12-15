@@ -1,0 +1,139 @@
+# Legato
+
+Player de música pessoal e self-hosted, com sincronização entre dispositivos e reprodução **offline**. Sua biblioteca fica no seu servidor, e os clientes baixam as músicas para tocar localmente.
+
+## Visão geral
+
+O Legato foi pensado para **uso pessoal** (um único dono, sem contas de usuário). Você sobe suas músicas para o seu servidor, e os aplicativos sincronizam a biblioteca e baixam os arquivos localmente.
+
+Princípios do projeto:
+
+- **Pessoal e self-hosted:** um servidor, uma biblioteca.
+- **Offline-first:** o cliente só toca músicas baixadas localmente.
+- **Sem streaming:** o servidor não faz streaming de áudio.
+- **Sync consciente:** ao detectar conexão com o servidor, o cliente pergunta se deve sincronizar (uma vez por inicialização).
+- **Privado por padrão:** pensado para rede local/Tailscale.
+
+## Status
+
+Em desenvolvimento inicial (MVP em planejamento/implementação).
+
+## Stack (MVP)
+
+- **Servidor:** Go + SQLite
+- **Cliente mobile (prioridade):** Android nativo com Kotlin + Jetpack Compose
+- **Desktop/Web:** planejados (fora do MVP)
+
+## Funcionalidades do MVP
+
+- Upload de músicas para o servidor (com playlist)
+- Leitura de metadados das tags do arquivo (título, artista, álbum, capa, etc.)
+- Manifesto de sincronização (diff entre servidor e cliente)
+- Download local das músicas no cliente
+- Player offline com fila e controles básicos
+- Reprodução em background no Android (tela desligada / app minimizado)
+- Controles de mídia externos (ex.: Bluetooth)
+- Playlists (incluindo a playlist padrão **Geral**)
+
+Fora do MVP (roadmap): enriquecimento externo de metadados, streaming, upload retomável, desktop, web, multiusuário.
+
+## Arquitetura (resumo)
+
+- **Fonte da verdade:** SQLite no servidor (biblioteca, metadados, playlists, estado necessário para sync).
+- **Armazenamento:** arquivos de áudio guardados pelo servidor em storage gerenciado.
+- **Sync:** cliente compara manifesto local x servidor; se houver diferença, mostra aviso de cliente desatualizado e oferece sincronização.
+- **Descoberta do servidor (MVP):** o cliente tenta `flp-homelab.local` e `flp-homelab` (Tailscale), usando porta fixa definida no código.
+
+Detalhes nas specs em [`sdd/SPECS/`](./sdd/SPECS/).
+
+## Estrutura do repositório
+
+```text
+.
+├── README.md
+├── AGENTS.md
+├── LICENSE
+├── sdd/
+│   └── SPECS/
+│       ├── 1_funcionalidade_principal.md
+│       ├── metadata.md
+│       ├── playlists.md
+│       └── uploads.md
+├── server/      # (planejado) API Go + SQLite
+└── android/     # (planejado) app Android (Kotlin + Compose)
+```
+
+## Como executar
+
+> Em definição. Esta seção será atualizada conforme a implementação.
+
+### Servidor (planejado)
+
+- Requisitos: Go (versão a definir), SQLite.
+- Execução local em rede privada/homelab.
+
+### Android (planejado)
+
+- Requisitos: Android Studio / SDK compatível.
+- App configurado para localizar o servidor pelos hosts do homelab.
+
+## Segurança
+
+O servidor **não deve ser exposto diretamente à internet** sem proteção.
+
+Recomendações:
+
+- Acessar apenas por rede privada (Tailscale ou WireGuard) ou LAN confiável.
+- Não publicar o serviço sem autenticação/rede privada.
+- Não commitar segredos, tokens ou dados pessoais no repositório.
+
+## Roadmap e etapas de implementação
+
+O desenvolvimento deve ser feito em **etapas pequenas e versionadas no Git** (commits feitos pelo mantenedor).
+
+### Etapa 0 — Base do projeto
+- [ ] Estrutura do monorepo (`server/`, `android/`)
+- [ ] Convenções de build/lint/teste
+- [ ] Configuração de porta/hosts do servidor no código
+
+### Etapa 1 — Servidor MVP
+- [ ] Modelo de dados SQLite (músicas, playlists, metadados, arquivos)
+- [ ] Endpoint de health/conexão
+- [ ] Endpoint de manifesto de sync
+- [ ] Endpoint de upload
+- [ ] Endpoint de download de arquivo
+- [ ] Extração de metadados de tags no upload
+
+### Etapa 2 — Android MVP (base)
+- [ ] Projeto Android + arquitetura base
+- [ ] Banco local (espelho do manifesto / estado local)
+- [ ] Descoberta de servidor (`flp-homelab.local` / `flp-homelab`)
+- [ ] Fluxo de “cliente desatualizado” + confirmação de sync (1x por inicialização)
+
+### Etapa 3 — Sync e download
+- [ ] Comparação de manifesto (diff)
+- [ ] Download de músicas novas/alteradas
+- [ ] Remoção local de músicas deletadas no servidor (após sync confirmada)
+- [ ] Progresso de sincronização
+
+### Etapa 4 — Player MVP
+- [ ] Biblioteca local (somente músicas baixadas)
+- [ ] Fila, controles básicos, timeline, loop
+- [ ] Reprodução em background + notificação de mídia
+- [ ] Controles externos/Bluetooth
+
+### Etapa 5 — Playlists e polimento
+- [ ] Playlist Geral + seleção de playlist no upload
+- [ ] Listagem/filtragem por playlist
+- [ ] Ajustes de UX/erros e testes
+
+### Pós-MVP
+- [ ] Upload retomável para arquivos grandes
+- [ ] Enriquecimento externo de metadados (com confirmação do usuário)
+- [ ] Desktop
+- [ ] Web
+- [ ] Melhorias de observabilidade e backup
+
+## Licença
+
+GPLv2. Veja [`LICENSE`](./LICENSE).
