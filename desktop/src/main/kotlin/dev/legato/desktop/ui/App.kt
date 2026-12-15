@@ -40,7 +40,6 @@ import java.io.File
 
 private sealed class Screen {
     data object Home : Screen()
-    data class Playlist(val name: String) : Screen()
     data object Player : Screen()
 }
 
@@ -54,16 +53,18 @@ fun LegatoDesktopApp() {
     DisposableEffect(Unit) { onDispose { app.release() } }
 
     var screen by remember { mutableStateOf<Screen>(Screen.Home) }
+    var selectedPlaylist by remember { mutableStateOf("Geral") }
     var showUploadDialog by remember { mutableStateOf(false) }
     var configTarget by remember { mutableStateOf<Track?>(null) }
     var deleteTarget by remember { mutableStateOf<Track?>(null) }
     var moveTarget by remember { mutableStateOf<Track?>(null) }
 
-    // Se a playlist selecionada sumir, volta pra Home
-    LaunchedEffect(ui.playlists, screen) {
-        val s = screen
-        if (s is Screen.Playlist && ui.playlists.none { it.name == s.name }) {
-            screen = Screen.Home
+    // Garante seleção válida (Geral por padrão)
+    LaunchedEffect(ui.playlists) {
+        if (ui.playlists.none { it.name == selectedPlaylist }) {
+            selectedPlaylist = ui.playlists.firstOrNull { it.name == "Geral" }?.name
+                ?: ui.playlists.firstOrNull()?.name
+                ?: "Geral"
         }
     }
 
@@ -86,25 +87,18 @@ fun LegatoDesktopApp() {
                 }
             ) { padding ->
                 Box(modifier = Modifier.fillMaxSize().padding(padding)) {
-                    when (val s = screen) {
+                    when (screen) {
                         is Screen.Home -> HomeScreen(
                             state = ui,
+                            selectedPlaylist = selectedPlaylist,
+                            tracks = app.tracksForPlaylist(selectedPlaylist),
+                            onSelectPlaylist = { selectedPlaylist = it },
                             onRefresh = app::refresh,
                             onSyncNow = app::syncNow,
                             onUploadClick = { showUploadDialog = true },
-                            onPlaylistClick = { name -> screen = Screen.Playlist(name) }
-                        )
-
-                        is Screen.Playlist -> PlaylistScreen(
-                            name = s.name,
-                            tracks = app.tracksForPlaylist(s.name),
-                            currentTrackId = ui.player.currentTrackId,
-                            isPlaying = ui.player.isPlaying,
-                            canManage = ui.canManageServerActions,
-                            onBack = { screen = Screen.Home },
-                            onPlay = { app.playPlaylist(s.name, shuffle = false) },
-                            onShuffle = { app.playPlaylist(s.name, shuffle = true) },
-                            onTrackClick = { index -> app.playTrackInPlaylist(s.name, index) },
+                            onPlay = { app.playPlaylist(selectedPlaylist, shuffle = false) },
+                            onShuffle = { app.playPlaylist(selectedPlaylist, shuffle = true) },
+                            onTrackClick = { index -> app.playTrackInPlaylist(selectedPlaylist, index) },
                             onConfigureTrack = { configTarget = it }
                         )
 
@@ -232,7 +226,7 @@ private fun UploadDialog(
             Column {
                 Text("Escolha a playlist de destino. Depois selecione uma ou mais músicas.")
                 Spacer(modifier = Modifier.height(12.dp))
-                ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = !expanded }) {
+                ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { if (!uploading) expanded = it }) {
                     OutlinedTextField(
                         value = selected,
                         onValueChange = {},
@@ -340,7 +334,7 @@ private fun ChangePlaylistDialog(
             Column {
                 Text("Música: ${track.displayTitle()}")
                 Spacer(modifier = Modifier.height(12.dp))
-                ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { if (!busy) expanded = !expanded }) {
+                ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { if (!busy) expanded = it }) {
                     OutlinedTextField(
                         value = selected,
                         onValueChange = {},
@@ -380,15 +374,72 @@ private fun ChangePlaylistDialog(
 }
 
 private fun pickAudioFiles(): List<File>? {
-    return runCatching {
-        val dialog = FileDialog(null as Frame?, "Selecione músicas", FileDialog.LOAD)
-        dialog.isMultipleMode = true
-        dialog.setFilenameFilter { _, name ->
-            val n = name.lowercase()
-            n.endsWith(".mp3") || n.endsWith(".flac") || n.endsWith(".m4a") || n.endsWith(".ogg") || n.endsWith(".opus") || n.endsWith(".wav")
+    val os = System.getProperty("os.name").lowercase()
+    return when {
+        os.contains("linux") -> pickAudioFilesLinux() ?: pickAudioFilesSwing()
+        else -> pickAudioFilesSwing()
+    }
+}
+
+private fun pickAudioFilesLinux(): List<File>? {
+    // Tenta explorador nativo do Linux (zenity/kdialog)
+    val zenity = runCatching {
+        val proc = ProcessBuilder(
+            "zenity", "--file-selection", "--multiple",
+            "--separator=\n",
+            "--title=Selecione músicas",
+            "--file-filter=Áudio | *.mp3 *.flac *.m4a *.ogg *.opus *.wav",
+            "--file-filter=Todos os arquivos | *"
+        ).start()
+        val out = proc.inputStream.bufferedReader().readText().trim()
+        val err = proc.errorStream.bufferedReader().readText().trim()
+        val code = proc.waitFor()
+        if (code == 0) {
+            out.lines().map { it.trim() }.filter { it.isNotBlank() }.map { File(it) }.filter { it.exists() }
+        } else {
+            // código != 0 normalmente é cancelamento; se zenity não rodou de verdade, lança para fallback
+            val combined = (err + out).lowercase()
+            if (combined.contains("not found") || combined.contains("no such file")) error("zenity indisponível")
+            emptyList()
         }
-        dialog.isVisible = true
-        val files = dialog.files?.toList().orEmpty()
+    }.getOrNull()
+    if (zenity != null) return zenity.ifEmpty { null }
+
+    val kdialog = runCatching {
+        val proc = ProcessBuilder(
+            "kdialog", "--getopenfilename", System.getProperty("user.home"),
+            "Audio (*.mp3 *.flac *.m4a *.ogg *.opus *.wav)", "--multiple", "--title", "Selecione músicas"
+        ).start()
+        val out = proc.inputStream.bufferedReader().readText().trim()
+        val err = proc.errorStream.bufferedReader().readText().trim()
+        val code = proc.waitFor()
+        if (code == 0) {
+            out.split('\n').map { it.trim() }.filter { it.isNotBlank() }.map { File(it) }.filter { it.exists() }
+        } else {
+            val combined = (err + out).lowercase()
+            if (combined.contains("not found") || combined.contains("no such file")) error("kdialog indisponível")
+            emptyList()
+        }
+    }.getOrNull()
+    if (kdialog != null) return kdialog.ifEmpty { null }
+    return null
+}
+
+private fun pickAudioFilesSwing(): List<File>? {
+    return runCatching {
+        runCatching { javax.swing.UIManager.setLookAndFeel(javax.swing.UIManager.getSystemLookAndFeelClassName()) }
+        val chooser = javax.swing.JFileChooser().apply {
+            dialogTitle = "Selecione músicas"
+            isMultiSelectionEnabled = true
+            fileSelectionMode = javax.swing.JFileChooser.FILES_ONLY
+            fileFilter = javax.swing.filechooser.FileNameExtensionFilter(
+                "Áudio (*.mp3, *.flac, *.m4a, *.ogg, *.opus, *.wav)",
+                "mp3", "flac", "m4a", "ogg", "opus", "wav"
+            )
+        }
+        val result = chooser.showOpenDialog(null)
+        if (result != javax.swing.JFileChooser.APPROVE_OPTION) return@runCatching null
+        val files = chooser.selectedFiles?.toList().orEmpty()
         if (files.isEmpty()) null else files
     }.getOrNull()
 }
