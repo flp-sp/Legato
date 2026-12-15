@@ -29,9 +29,16 @@ Legato é um player de música **pessoal, self-hosted e offline-first**.
 ├── AGENTS.md
 ├── README.md
 ├── LICENSE
+├── .gitignore
 ├── sdd/SPECS/              # Especificações do produto/comportamento
-├── server/                 # (planejado) API em Go + SQLite
-└── android/                # (planejado) app Android (Kotlin + Compose)
+├── server/                 # API em Go + SQLite (MVP)
+│   ├── cmd/legato-server/  # entrypoint
+│   ├── internal/config/    # porta/hosts/config
+│   ├── internal/httpapi/   # rotas/handlers HTTP
+│   ├── internal/db/        # SQLite (Etapa 1)
+│   └── Makefile
+└── android/                # App Android (Kotlin + Compose, MVP)
+    └── app/src/main/java/dev/legato/app/core/ServerConfig.kt
 ```
 
 Se a estrutura mudar, atualizar este arquivo e o `README.md`.
@@ -71,7 +78,20 @@ Se o comportamento mudar, **atualizar a spec no mesmo trabalho**.
 - Não tocar por streaming remoto.
 
 ### Comandos
-A ser preenchido quando os projetos `server/` e `android/` forem criados (build, test, lint, run).
+
+Servidor (`server/`):
+
+```bash
+make -C server run    # executar localmente
+make -C server build  # compilar binário em server/bin/
+make -C server test   # testes
+make -C server fmt    # formatar
+make -C server vet    # análise estática básica
+```
+
+Android (`android/`):
+- Projeto Gradle completo será criado na Etapa 2 (Android Studio).
+- Enquanto isso, a configuração fixa de descoberta fica em `android/app/src/main/java/dev/legato/app/core/ServerConfig.kt`.
 
 ## Segurança e privacidade
 

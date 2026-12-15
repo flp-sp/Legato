@@ -1,0 +1,27 @@
+# Geral
+.DS_Store
+Thumbs.db
+*.log
+
+# Servidor (Go)
+server/bin/
+server/data/
+server/tmp/
+*.test
+
+# Android
+android/.gradle/
+android/local.properties
+android/.idea/
+android/**/build/
+android/captures/
+android/.externalNativeBuild/
+android/.cxx/
+*.iml
+*.keystore
+*.jks
+
+# Ambiente
+.env
+.env.*
+!.env.example

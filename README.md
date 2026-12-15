@@ -53,14 +53,15 @@ Detalhes nas specs em [`sdd/SPECS/`](./sdd/SPECS/).
 ├── README.md
 ├── AGENTS.md
 ├── LICENSE
+├── .gitignore
 ├── sdd/
 │   └── SPECS/
 │       ├── 1_funcionalidade_principal.md
 │       ├── metadata.md
 │       ├── playlists.md
 │       └── uploads.md
-├── server/      # (planejado) API Go + SQLite
-└── android/     # (planejado) app Android (Kotlin + Compose)
+├── server/      # API Go + SQLite (base criada)
+└── android/     # app Android (Kotlin + Compose; base/config criada)
 ```
 
 ## Como executar
@@ -92,9 +93,9 @@ Recomendações:
 O desenvolvimento deve ser feito em **etapas pequenas e versionadas no Git** (commits feitos pelo mantenedor).
 
 ### Etapa 0 — Base do projeto
-- [ ] Estrutura do monorepo (`server/`, `android/`)
-- [ ] Convenções de build/lint/teste
-- [ ] Configuração de porta/hosts do servidor no código
+- [x] Estrutura do monorepo (`server/`, `android/`)
+- [x] Convenções de build/lint/teste
+- [x] Configuração de porta/hosts do servidor no código
 
 ### Etapa 1 — Servidor MVP
 - [ ] Modelo de dados SQLite (músicas, playlists, metadados, arquivos)
