@@ -98,12 +98,12 @@ O desenvolvimento deve ser feito em **etapas pequenas e versionadas no Git** (co
 - [x] Configuração de porta/hosts do servidor no código
 
 ### Etapa 1 — Servidor MVP
-- [ ] Modelo de dados SQLite (músicas, playlists, metadados, arquivos)
-- [ ] Endpoint de health/conexão
-- [ ] Endpoint de manifesto de sync
-- [ ] Endpoint de upload
-- [ ] Endpoint de download de arquivo
-- [ ] Extração de metadados de tags no upload
+- [x] Modelo de dados SQLite (músicas, playlists, metadados, arquivos)
+- [x] Endpoint de health/conexão
+- [x] Endpoint de manifesto de sync
+- [x] Endpoint de upload
+- [x] Endpoint de download de arquivo
+- [x] Extração de metadados de tags no upload
 
 ### Etapa 2 — Android MVP (base)
 - [ ] Projeto Android + arquitetura base

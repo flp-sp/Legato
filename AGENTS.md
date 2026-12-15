@@ -82,11 +82,12 @@ Se o comportamento mudar, **atualizar a spec no mesmo trabalho**.
 Servidor (`server/`):
 
 ```bash
-make -C server run    # executar localmente
-make -C server build  # compilar binário em server/bin/
-make -C server test   # testes
-make -C server fmt    # formatar
-make -C server vet    # análise estática básica
+cd server && go mod tidy   # instalar/atualizar dependências (primeira vez)
+make -C server run         # executar localmente
+make -C server build       # compilar binário em server/bin/
+make -C server test        # testes
+make -C server fmt         # formatar
+make -C server vet         # análise estática básica
 ```
 
 Android (`android/`):
