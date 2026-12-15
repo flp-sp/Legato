@@ -1,7 +1,6 @@
 package metadata
 
 import (
-	"io"
 	"os"
 	"path/filepath"
 	"strconv"
