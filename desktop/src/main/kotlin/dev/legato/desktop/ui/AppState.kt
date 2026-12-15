@@ -245,6 +245,7 @@ class AppState(
 
     fun clearTrackChangeMessage() { _ui.value = _ui.value.copy(trackChangeMessage = null) }
     fun clearPlayerError() { player.clearError() }
+    fun setVolume(value: Float) { player.setVolume(value) }
 
     fun release() { player.release() }
 

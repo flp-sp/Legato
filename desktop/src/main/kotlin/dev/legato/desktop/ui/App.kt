@@ -110,7 +110,8 @@ fun LegatoDesktopApp() {
                             onNext = { app.player.next() },
                             onSeek = { app.player.seekTo(it) },
                             onToggleShuffle = { app.player.toggleShuffle() },
-                            onCycleRepeat = { app.player.cycleRepeatMode() }
+                            onCycleRepeat = { app.player.cycleRepeatMode() },
+                            onVolumeChange = { app.setVolume(it) }
                         )
                     }
                 }

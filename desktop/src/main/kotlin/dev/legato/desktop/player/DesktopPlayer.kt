@@ -14,6 +14,7 @@ import java.util.concurrent.atomic.AtomicReference
 import javax.sound.sampled.AudioFormat
 import javax.sound.sampled.AudioSystem
 import javax.sound.sampled.DataLine
+import javax.sound.sampled.FloatControl
 import javax.sound.sampled.SourceDataLine
 import kotlin.concurrent.thread
 
@@ -29,6 +30,7 @@ data class PlayerState(
     val queue: List<Track> = emptyList(),
     val repeatMode: RepeatMode = RepeatMode.OFF,
     val shuffleEnabled: Boolean = false,
+    val volume: Float = 1.0f,
     val error: String? = null
 )
 
@@ -45,6 +47,7 @@ class DesktopPlayer {
     private var index: Int = -1
     private var repeatMode: RepeatMode = RepeatMode.OFF
     private var shuffleEnabled: Boolean = false
+    private var volume: Float = 1.0f
     private var error: String? = null
 
     private var playThread: Thread? = null
@@ -69,6 +72,7 @@ class DesktopPlayer {
             queue = queue.toList(),
             repeatMode = repeatMode,
             shuffleEnabled = shuffleEnabled,
+            volume = volume,
             error = error
         )
     }
@@ -165,6 +169,13 @@ class DesktopPlayer {
         publish()
     }
 
+    fun setVolume(value: Float) {
+        val v = value.coerceIn(0f, 1f)
+        synchronized(lock) { volume = v }
+        applyVolume(line, v)
+        publish()
+    }
+
     fun removeTracksFromQueue(removedIds: Set<String>) {
         if (removedIds.isEmpty()) return
         val action = synchronized(lock) {
@@ -249,6 +260,7 @@ class DesktopPlayer {
                 val out = (AudioSystem.getLine(info) as SourceDataLine)
                 line = out
                 out.open(format)
+                applyVolume(out, synchronized(lock) { volume })
                 out.start()
 
                 val bytesPerMs = (44100.0 * 2.0 * 2.0) / 1000.0
@@ -362,6 +374,24 @@ class DesktopPlayer {
 private fun Track.isPlayable(): Boolean {
     val p = localPath ?: return false
     return File(p).exists()
+}
+
+private fun applyVolume(line: SourceDataLine?, volume: Float) {
+    if (line == null) return
+    val v = volume.coerceIn(0f, 1f)
+    runCatching {
+        if (line.isControlSupported(FloatControl.Type.MASTER_GAIN)) {
+            val control = line.getControl(FloatControl.Type.MASTER_GAIN) as FloatControl
+            val min = control.minimum
+            val max = control.maximum
+            // volume linear 0..1 -> dB (evita -inf em 0)
+            val gain = if (v <= 0.0001f) min else (20.0 * kotlin.math.log10(v.toDouble())).toFloat().coerceIn(min, max)
+            control.value = gain
+        } else if (line.isControlSupported(FloatControl.Type.VOLUME)) {
+            val control = line.getControl(FloatControl.Type.VOLUME) as FloatControl
+            control.value = control.minimum + (control.maximum - control.minimum) * v
+        }
+    }
 }
 
 private fun probeDurationMs(file: File): Long {
