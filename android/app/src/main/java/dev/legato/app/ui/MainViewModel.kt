@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.legato.app.data.local.TrackEntity
 import dev.legato.app.data.sync.SyncCheckResult
+import dev.legato.app.data.sync.SyncProgress
 import dev.legato.app.data.sync.SyncRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -21,7 +22,8 @@ data class UiState(
     val statusMessage: String = "Verificando conexão com o servidor...",
     val downloadedTracks: List<TrackEntity> = emptyList(),
     val pendingCount: Int = 0,
-    val askedThisLaunch: Boolean = false
+    val askedThisLaunch: Boolean = false,
+    val progress: SyncProgress? = null
 )
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -37,8 +39,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun refresh() {
         viewModelScope.launch {
-            _ui.value = _ui.value.copy(checking = true, statusMessage = "Verificando conexão com o servidor...")
+            _ui.value = _ui.value.copy(checking = true, statusMessage = "Verificando conexão com o servidor...", progress = null)
             val downloaded = repo.listDownloadedTracks()
+            val pendingLocal = repo.pendingDownloadTracks().size
             val result = runCatching { repo.checkServerAndDiff() }.getOrNull()
             lastCheck = result
             if (result == null) {
@@ -47,10 +50,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     serverConnected = false,
                     serverBaseUrl = null,
                     promptSync = false,
-                    outdated = false,
-                    statusMessage = "Servidor não encontrado. Modo offline.",
+                    outdated = pendingLocal > 0,
+                    statusMessage = if (pendingLocal > 0) "Servidor não encontrado. Há pendências locais." else "Servidor não encontrado. Modo offline.",
                     downloadedTracks = downloaded,
-                    pendingCount = 0
+                    pendingCount = pendingLocal
                 )
                 return@launch
             }
@@ -81,26 +84,42 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun confirmSync() {
         val result = lastCheck ?: return
         viewModelScope.launch {
-            _ui.value = _ui.value.copy(promptSync = false, askedThisLaunch = true, syncing = true, statusMessage = "Sincronizando...")
+            _ui.value = _ui.value.copy(promptSync = false, askedThisLaunch = true, syncing = true, statusMessage = "Sincronizando...", progress = null)
             runCatching {
-                repo.applyManifest(result)
-                // Etapa 3: baixar arquivos e remover locais deletados.
-                repo.listDownloadedTracks()
-            }.onSuccess { downloaded ->
+                repo.performSync(result) { progress ->
+                    _ui.value = _ui.value.copy(progress = progress, statusMessage = progressLabel(progress))
+                }
+                repo.listDownloadedTracks() to repo.pendingDownloadTracks().size
+            }.onSuccess { (downloaded, pending) ->
+                _ui.value = _ui.value.copy(
+                    syncing = false,
+                    outdated = pending > 0,
+                    statusMessage = if (pending > 0) "Sync parcial: $pending item(ns) pendente(s)." else "Sincronização concluída.",
+                    downloadedTracks = downloaded,
+                    pendingCount = pending,
+                    progress = null
+                )
+            }.onFailure {
+                val downloaded = repo.listDownloadedTracks()
                 val pending = repo.pendingDownloadTracks().size
                 _ui.value = _ui.value.copy(
                     syncing = false,
                     outdated = pending > 0,
-                    statusMessage = if (pending > 0) "Manifesto atualizado. $pending download(s) pendente(s) (Etapa 3)." else "Sincronização concluída.",
                     downloadedTracks = downloaded,
-                    pendingCount = pending
-                )
-            }.onFailure {
-                _ui.value = _ui.value.copy(
-                    syncing = false,
-                    statusMessage = "Falha na sincronização: ${it.message ?: "erro desconhecido"}"
+                    pendingCount = pending,
+                    statusMessage = "Falha na sincronização: ${it.message ?: "erro desconhecido"}",
+                    progress = null
                 )
             }
         }
+    }
+
+    private fun progressLabel(p: SyncProgress): String {
+        val base = when {
+            p.total > 0 -> "${p.phase} (${p.current}/${p.total})"
+            else -> p.phase
+        }
+        val track = p.trackTitle?.let { " - $it" }.orEmpty()
+        return base + track
     }
 }

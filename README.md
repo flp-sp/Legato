@@ -112,10 +112,10 @@ O desenvolvimento deve ser feito em **etapas pequenas e versionadas no Git** (co
 - [x] Fluxo de “cliente desatualizado” + confirmação de sync (1x por inicialização)
 
 ### Etapa 3 — Sync e download
-- [ ] Comparação de manifesto (diff)
-- [ ] Download de músicas novas/alteradas
-- [ ] Remoção local de músicas deletadas no servidor (após sync confirmada)
-- [ ] Progresso de sincronização
+- [x] Comparação de manifesto (diff)
+- [x] Download de músicas novas/alteradas
+- [x] Remoção local de músicas deletadas no servidor (após sync confirmada)
+- [x] Progresso de sincronização
 
 ### Etapa 4 — Player MVP
 - [ ] Biblioteca local (somente músicas baixadas)

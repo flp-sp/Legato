@@ -6,6 +6,7 @@ import dev.legato.app.data.local.TrackEntity
 import dev.legato.app.data.remote.LegatoApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
 
 data class SyncDiff(
     val newTracks: List<TrackEntity> = emptyList(),
@@ -22,10 +23,21 @@ data class SyncCheckResult(
     val remotePlaylists: List<dev.legato.app.data.local.PlaylistEntity>
 )
 
-class SyncRepository(context: Context) {
+data class SyncProgress(
+    val phase: String,
+    val current: Int = 0,
+    val total: Int = 0,
+    val trackTitle: String? = null,
+    val bytesRead: Long = 0,
+    val totalBytes: Long = -1
+)
+
+class SyncRepository(private val context: Context) {
     private val db = LegatoDatabase.get(context)
     private val dao = db.dao()
     private val api = LegatoApi()
+
+    private fun musicDir(): File = File(context.filesDir, "music").also { it.mkdirs() }
 
     suspend fun checkServerAndDiff(): SyncCheckResult? = withContext(Dispatchers.IO) {
         val baseUrl = api.discoverServer() ?: return@withContext null
@@ -41,15 +53,18 @@ class SyncRepository(context: Context) {
             if (existing == null) {
                 newTracks += remote
             } else {
-                val changed = existing.contentHash != remote.contentHash ||
-                    existing.updatedAt != remote.updatedAt ||
+                val sameContent = existing.contentHash == remote.contentHash
+                val hasLocalFile = !existing.localPath.isNullOrBlank() && File(existing.localPath).exists()
+                val needsDownload = !sameContent || !existing.downloaded || !hasLocalFile
+                val metadataChanged = existing.updatedAt != remote.updatedAt ||
                     existing.playlistId != remote.playlistId ||
-                    !existing.downloaded ||
-                    existing.localPath.isNullOrBlank()
-                if (changed) {
+                    existing.title != remote.title ||
+                    existing.artist != remote.artist ||
+                    existing.album != remote.album
+                if (needsDownload || metadataChanged) {
                     changedTracks += remote.copy(
-                        localPath = if (existing.contentHash == remote.contentHash) existing.localPath else null,
-                        downloaded = existing.contentHash == remote.contentHash && existing.downloaded
+                        localPath = if (sameContent && hasLocalFile) existing.localPath else null,
+                        downloaded = sameContent && hasLocalFile && existing.downloaded
                     )
                 }
             }
@@ -64,22 +79,82 @@ class SyncRepository(context: Context) {
         )
     }
 
-    suspend fun applyManifest(result: SyncCheckResult) = withContext(Dispatchers.IO) {
+    suspend fun performSync(
+        result: SyncCheckResult,
+        onProgress: (SyncProgress) -> Unit = {}
+    ) = withContext(Dispatchers.IO) {
         val local = dao.listAllTracks().associateBy { it.id }
+
+        // 1) Remover músicas deletadas no servidor (após sync confirmada)
+        onProgress(SyncProgress(phase = "Removendo músicas deletadas", current = 0, total = result.diff.removedTracks.size))
+        for ((index, removed) in result.diff.removedTracks.withIndex()) {
+            removed.localPath?.let { path ->
+                runCatching { File(path).takeIf { it.exists() }?.delete() }
+            }
+            // também remove arquivo padrão se existir
+            runCatching {
+                File(musicDir(), "${removed.id}.${removed.format}").takeIf { it.exists() }?.delete()
+            }
+            onProgress(
+                SyncProgress(
+                    phase = "Removendo músicas deletadas",
+                    current = index + 1,
+                    total = result.diff.removedTracks.size,
+                    trackTitle = removed.title
+                )
+            )
+        }
+
+        // 2) Atualizar manifesto local (merge preservando downloads válidos)
+        onProgress(SyncProgress(phase = "Atualizando biblioteca local"))
         val mergedTracks = result.remoteTracks.map { remote ->
             val existing = local[remote.id]
-            if (existing != null && existing.contentHash == remote.contentHash) {
-                remote.copy(localPath = existing.localPath, downloaded = existing.downloaded)
+            val sameContent = existing?.contentHash == remote.contentHash
+            val existingFile = existing?.localPath?.let { File(it) }?.takeIf { it.exists() }
+            if (sameContent && existingFile != null && existing.downloaded) {
+                remote.copy(localPath = existing.localPath, downloaded = true)
             } else {
+                if (existing?.localPath != null && !sameContent) {
+                    runCatching { File(existing.localPath).takeIf { it.exists() }?.delete() }
+                }
                 remote.copy(localPath = null, downloaded = false)
             }
         }
         dao.replaceManifest(result.remotePlaylists, mergedTracks)
+
+        // 3) Baixar arquivos faltantes
+        val pending = dao.listAllTracks().filter { !it.downloaded || it.localPath.isNullOrBlank() || !File(it.localPath ?: "").exists() }
+        for ((index, track) in pending.withIndex()) {
+            val dest = File(musicDir(), "${track.id}.${track.format.ifBlank { "bin" }}")
+            onProgress(
+                SyncProgress(
+                    phase = "Baixando músicas",
+                    current = index,
+                    total = pending.size,
+                    trackTitle = track.title
+                )
+            )
+            api.downloadTrack(result.serverBaseUrl, track.id, dest) { bytesRead, totalBytes ->
+                onProgress(
+                    SyncProgress(
+                        phase = "Baixando músicas",
+                        current = index + 1,
+                        total = pending.size,
+                        trackTitle = track.title,
+                        bytesRead = bytesRead,
+                        totalBytes = totalBytes
+                    )
+                )
+            }
+            dao.setTrackDownloaded(track.id, dest.absolutePath, true)
+        }
+
+        onProgress(SyncProgress(phase = "Concluído", current = pending.size, total = pending.size))
     }
 
     suspend fun listDownloadedTracks() = withContext(Dispatchers.IO) { dao.listDownloadedTracks() }
 
     suspend fun pendingDownloadTracks() = withContext(Dispatchers.IO) {
-        dao.listAllTracks().filter { !it.downloaded || it.localPath.isNullOrBlank() }
+        dao.listAllTracks().filter { !it.downloaded || it.localPath.isNullOrBlank() || !File(it.localPath ?: "").exists() }
     }
 }

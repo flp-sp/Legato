@@ -4,13 +4,15 @@ Cliente Android do Legato (Kotlin + Jetpack Compose).
 
 ## Estado
 
-Etapa 2 (base) criada:
+Etapa 2/3 (base) criada:
 
 - Projeto Gradle/Compose (esqueleto)
 - Room local (`playlists`, `tracks`, `sync_state`) para espelho/estado local
 - Descoberta de servidor por health check (`flp-homelab.local` / `flp-homelab`)
 - Leitura de manifesto (`/manifest`)
 - Fluxo de "cliente desatualizado" + pergunta de sync **1x por inicialização**
+- Sync confirmada: aplica manifesto, baixa músicas novas/alteradas, remove locais deletadas no servidor
+- Progresso básico de sincronização na UI
 
 > Não validado por build aqui (ambiente sem Android SDK/Gradle wrapper completo). Abrir no Android Studio para sincronizar e compilar.
 

@@ -18,6 +18,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -83,6 +84,19 @@ fun LegatoScreen(vm: MainViewModel) {
                     }
                     if (state.pendingCount > 0) {
                         Text("Pendências de download/sync: ${state.pendingCount}")
+                    }
+                    if (state.syncing) {
+                        val p = state.progress
+                        if (p != null && p.total > 0) {
+                            LinearProgressIndicator(
+                                progress = { (p.current.toFloat() / p.total.toFloat()).coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            val bytes = if (p.totalBytes > 0) " (${p.bytesRead / 1024} KB / ${p.totalBytes / 1024} KB)" else ""
+                            Text("${p.phase}: ${p.current}/${p.total}$bytes")
+                        } else {
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = { vm.refresh() }, enabled = !state.checking && !state.syncing) {

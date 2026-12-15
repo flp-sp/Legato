@@ -8,6 +8,8 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
 import java.util.concurrent.TimeUnit
 
 data class ManifestResult(
@@ -43,6 +45,41 @@ class LegatoApi(
             if (!resp.isSuccessful) error("Falha ao buscar manifesto: HTTP ${resp.code}")
             val body = resp.body?.string().orEmpty()
             parseManifest(body)
+        }
+    }
+
+    suspend fun downloadTrack(
+        baseUrl: String,
+        trackId: String,
+        destFile: File,
+        onProgress: (bytesRead: Long, totalBytes: Long) -> Unit = { _, _ -> }
+    ) = withContext(Dispatchers.IO) {
+        val req = Request.Builder().url("$baseUrl/tracks/$trackId/download").get().build()
+        client.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) error("Falha no download ($trackId): HTTP ${resp.code}")
+            val body = resp.body ?: error("Resposta vazia no download")
+            val total = body.contentLength()
+            destFile.parentFile?.mkdirs()
+            val tmp = File(destFile.parentFile, destFile.name + ".tmp")
+            body.byteStream().use { input ->
+                FileOutputStream(tmp).use { output ->
+                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                    var readTotal = 0L
+                    while (true) {
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        output.write(buffer, 0, n)
+                        readTotal += n
+                        onProgress(readTotal, total)
+                    }
+                    output.flush()
+                }
+            }
+            if (destFile.exists()) destFile.delete()
+            if (!tmp.renameTo(destFile)) {
+                tmp.copyTo(destFile, overwrite = true)
+                tmp.delete()
+            }
         }
     }
 
