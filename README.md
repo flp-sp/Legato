@@ -106,10 +106,10 @@ O desenvolvimento deve ser feito em **etapas pequenas e versionadas no Git** (co
 - [x] Extração de metadados de tags no upload
 
 ### Etapa 2 — Android MVP (base)
-- [ ] Projeto Android + arquitetura base
-- [ ] Banco local (espelho do manifesto / estado local)
-- [ ] Descoberta de servidor (`flp-homelab.local` / `flp-homelab`)
-- [ ] Fluxo de “cliente desatualizado” + confirmação de sync (1x por inicialização)
+- [x] Projeto Android + arquitetura base
+- [x] Banco local (espelho do manifesto / estado local)
+- [x] Descoberta de servidor (`flp-homelab.local` / `flp-homelab`)
+- [x] Fluxo de “cliente desatualizado” + confirmação de sync (1x por inicialização)
 
 ### Etapa 3 — Sync e download
 - [ ] Comparação de manifesto (diff)

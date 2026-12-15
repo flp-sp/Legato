@@ -91,8 +91,9 @@ make -C server vet         # análise estática básica
 ```
 
 Android (`android/`):
-- Projeto Gradle completo será criado na Etapa 2 (Android Studio).
-- Enquanto isso, a configuração fixa de descoberta fica em `android/app/src/main/java/dev/legato/app/core/ServerConfig.kt`.
+- Base Gradle/Compose criada na Etapa 2 (validar no Android Studio/SDK local).
+- Configuração fixa de descoberta: `android/app/src/main/java/dev/legato/app/core/ServerConfig.kt`.
+- Pacotes principais: `core/` (config), `data/local/` (Room), `data/remote/` (API), `data/sync/` (diff/sync), `ui/` (ViewModel/telas).
 
 ## Segurança e privacidade
 

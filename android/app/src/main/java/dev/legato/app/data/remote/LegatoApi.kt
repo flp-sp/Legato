@@ -1,0 +1,96 @@
+package dev.legato.app.data.remote
+
+import dev.legato.app.core.ServerConfig
+import dev.legato.app.data.local.PlaylistEntity
+import dev.legato.app.data.local.TrackEntity
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
+import java.util.concurrent.TimeUnit
+
+data class ManifestResult(
+    val serverTime: String,
+    val playlists: List<PlaylistEntity>,
+    val tracks: List<TrackEntity>
+)
+
+class LegatoApi(
+    private val client: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(2, TimeUnit.SECONDS)
+        .readTimeout(10, TimeUnit.SECONDS)
+        .build()
+) {
+    suspend fun discoverServer(): String? = withContext(Dispatchers.IO) {
+        for (baseUrl in ServerConfig.baseUrls()) {
+            val ok = runCatching {
+                val req = Request.Builder().url("$baseUrl/health").get().build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use false
+                    val body = resp.body?.string().orEmpty()
+                    body.contains("\"ok\"") || body.contains("legato-server")
+                }
+            }.getOrDefault(false)
+            if (ok) return@withContext baseUrl
+        }
+        null
+    }
+
+    suspend fun fetchManifest(baseUrl: String): ManifestResult = withContext(Dispatchers.IO) {
+        val req = Request.Builder().url("$baseUrl/manifest").get().build()
+        client.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) error("Falha ao buscar manifesto: HTTP ${resp.code}")
+            val body = resp.body?.string().orEmpty()
+            parseManifest(body)
+        }
+    }
+
+    private fun parseManifest(body: String): ManifestResult {
+        val root = JSONObject(body)
+        val serverTime = root.optString("server_time")
+        val playlistsJson = root.optJSONArray("playlists") ?: org.json.JSONArray()
+        val tracksJson = root.optJSONArray("tracks") ?: org.json.JSONArray()
+
+        val playlists = buildList {
+            for (i in 0 until playlistsJson.length()) {
+                val p = playlistsJson.getJSONObject(i)
+                add(
+                    PlaylistEntity(
+                        id = p.optLong("id"),
+                        name = p.optString("name"),
+                        createdAt = p.optString("created_at"),
+                        updatedAt = p.optString("updated_at")
+                    )
+                )
+            }
+        }
+
+        val tracks = buildList {
+            for (i in 0 until tracksJson.length()) {
+                val t = tracksJson.getJSONObject(i)
+                add(
+                    TrackEntity(
+                        id = t.optString("id"),
+                        playlistId = t.optLong("playlist_id"),
+                        playlistName = t.optString("playlist_name"),
+                        title = t.optString("title"),
+                        artist = t.optString("artist"),
+                        album = t.optString("album"),
+                        durationSeconds = if (t.has("duration_seconds") && !t.isNull("duration_seconds")) t.optInt("duration_seconds") else null,
+                        format = t.optString("format"),
+                        mimeType = t.optString("mime_type"),
+                        fileSize = t.optLong("file_size"),
+                        contentHash = t.optString("content_hash"),
+                        hasCover = t.optBoolean("has_cover"),
+                        updatedAt = t.optString("updated_at"),
+                        localPath = null,
+                        downloaded = false
+                    )
+                )
+            }
+        }
+
+        return ManifestResult(serverTime = serverTime, playlists = playlists, tracks = tracks)
+    }
+}
